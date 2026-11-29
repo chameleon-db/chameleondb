@@ -8,6 +8,10 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+## [v1.3.1] - 2026-11-29
+
+Fixes for the first run of a new project, and CI checks for the example schemas. No migration is needed.
+
 ### Fixed
 - A first `migrate --apply` that fails (unreachable database, or a migration the database rejects) no longer leaves the project stuck: `readonly` now locks the schema only after the first **successful** apply, so the retry is allowed. Once a version has been applied, `readonly` refuses changes as before, also in a fresh clone whose local state is empty (the check reads the versioned `.chameleon/vault/integrity.log`).
 - `migrate --apply --set-mode standard` (and the password offer in a terminal) now runs on the first successful apply, even when an earlier `migrate --dry-run` or a failed apply created the vault. It used to do nothing, silently.
@@ -20,6 +24,11 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ### Removed
 - `examples/test-error.cham`, a duplicate of `examples/test-errors/error-missing-colon.cham`.
+
+### Known issues
+- `vector(N)` validates, but `migrate --apply` fails on a PostgreSQL without the pgvector extension (`type "vector" does not exist`, exit 8). ChameleonDB does not install the extension; run `CREATE EXTENSION vector` first if you use the type.
+- Some parser messages show internal token numbers (`Token(20, "entity")`), and an unclosed block can get the hint "Did you mean 'entity'?".
+- `introspect` in a directory without a vault skips the mode check and prints a warning.
 
 ## [v1.3.0] - 2026-11-23
 

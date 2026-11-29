@@ -1,6 +1,6 @@
 # ChameleonDB releases
 
-**Current release: [v1.3.0-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.0-alpha)** (2026-11-23)
+**Current release: [v1.3.1-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.1-alpha)** (2026-11-29)
 
 This page is the overview of the current release: what it contains, what works, what does not, how to install it and what we are working on. The complete, version-by-version list of changes is the [CHANGELOG](CHANGELOG.md).
 
@@ -16,76 +16,44 @@ This page is the overview of the current release: what it contains, what works, 
 | **Security** | Report vulnerabilities privately, see [SECURITY.md](SECURITY.md) |
 | **Documentation** | [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 
-## In this release: v1.3.0-alpha
+## In this release: v1.3.1-alpha
 
-Scripts and coding agents can now drive ChameleonDB: `--json` output, exit codes that say what failed, and rules for agents written into the project. Read "Behavior changes" before upgrading.
+A fix release for the first run of a new project. No migration is needed.
 
-### Machine-readable output
+### First apply
 
-- `validate`, `status`, `verify`, `migrate` and `introspect` accept `--json`. Stdout then holds exactly one JSON document (`schema_version`, `command`, `ok`, `data`, `errors[]`); the human output goes to stderr. `--json` never asks questions.
-- Errors have a stable `code` and a `hint`; schema errors also carry `file`, `line`, `column` and `snippet`. `migrate --json` returns the plan (`data.sql`) and, with `--apply`, the result.
-- Passwords in connection strings are redacted in every output.
-- `validate`, `migrate --dry-run`, `status` and `verify` need no database.
+- **A failed first apply can be retried.** If the first `migrate --apply` cannot reach the database (exit 6) or the database rejects the migration (exit 8), run it again once the problem is fixed. Before, the project was left in `readonly` mode with a pending version and the retry was refused (exit 4).
+- **`--set-mode standard` works after a dry run.** `migrate --dry-run` followed by `migrate --apply --set-mode standard` now switches the project to `standard`. Before, the mode stayed `readonly` and nothing said so. The same applies to the password offer in a terminal and to the retry of a failed first apply.
+- **`--set-mode` warns when it does nothing:** without `--apply`, or once a version was already applied.
 
-```bash
-chameleon validate --json | jq '.errors[] | {code, file, line, message}'
-chameleon migrate --dry-run --json | jq -r '.data.sql'
-```
+`readonly` now locks the schema after the first *successful* apply. Once a version has been applied, it refuses changes exactly as before, also in a fresh clone of the repository with no local state, because "applied" is read from the versioned vault. See [Paranoid mode and the first apply](docs/cli-reference.md#paranoid-mode-and-the-first-apply).
 
-### Exit codes
+### Examples and CI
 
-The same with and without `--json`:
-
-| Exit | Meaning |
-|---|---|
-| 0 | Success |
-| 1 | Unexpected failure |
-| 2 | Wrong flag, argument or command |
-| 3 | The schema is invalid |
-| 4 | Blocked by the integrity mode |
-| 5 | Integrity check failed (vault or `mode.json`) |
-| 6 | Database unreachable |
-| 7 | Not a ChameleonDB project |
-| 8 | The database rejected the migration |
-
-The full contract is in [JSON output and exit codes](docs/cli-reference.md#json-output-and-exit-codes).
-
-### Coding agents
-
-- `CHAMELEON.md` has a "For coding agents" section: run `validate` and `migrate --dry-run`, ask a human before `migrate --apply`, do not edit `.chameleon/`, readonly mode is expected, no real `DATABASE_URL` in files.
-- `chameleon init --agents` adds the same rules to `AGENTS.md`, creating it or appending one block. On an existing project it only touches `AGENTS.md`.
-
-### Deterministic output
-
-The same schema gives the same bytes on every run. Before, the column list of `SELECT *` and of include queries, the schema JSON between the core and the runtime, and the order of type-check errors depended on hash-map order. The order is documented in [Output order](docs/cli-reference.md#output-order).
-
-### Install script
-
-With a `CHAMELEON_LIB_DIR` other than the default, the script no longer reports a failed check; it explains how to export the library path.
+- `examples/basic_schema.cham` applies on a stock PostgreSQL. Its `vector(384)` field needed the pgvector extension and was removed.
+- CI applies every example schema on PostgreSQL 16, checks that the ones in `examples/test-errors/` fail with the error they declare, and applies the schema that `chameleon init` writes.
+- CI now fails when a Go unit test fails; before, those failures were ignored.
 
 ### Behavior changes
 
 | Change | What to do |
 |---|---|
-| Failures exit with 2 to 8 instead of 1. | Scripts that test `$? -eq 1` should test `$? -ne 0`, or the specific code. |
-| Errors are printed once, to stderr. | Nothing, unless you parse stdout for errors: use `--json`. |
-| `SELECT *` columns come in a fixed order (primary key, then alphabetical). | Nothing. Rows are decoded by column name. |
+| In `readonly` mode, `migrate` is allowed until the first successful apply (it was refused as soon as a version was registered). | Nothing. After the first successful apply, `readonly` behaves as before. |
+| `--set-mode` prints a warning on stderr when it has no effect. | Nothing. With `--json`, stdout is unchanged. |
 
-No migration is needed.
+## Previous release: v1.3.0-alpha
 
-## Previous release: v1.2.0-alpha
+`--json` output and stable exit codes (2 to 8 instead of 1) for `validate`, `status`, `verify`, `migrate` and `introspect`, rules for coding agents in `CHAMELEON.md` and `init --agents`, deterministic generated output, and an install script fix for custom library directories. Details are in the [CHANGELOG](CHANGELOG.md) and the [JSON output and exit codes](docs/cli-reference.md#json-output-and-exit-codes) reference.
+
+## Earlier: v1.2.0-alpha
 
 `init` asks how to connect and never overwrites your files, the mode password is stored with Argon2id, edits to `mode.json` are detected, `Include` works on belongs-to relations, `engine.NewEngineAt` opens a project from any directory, and the `chameleon dashboard` command was removed. Details are in the [CHANGELOG](CHANGELOG.md).
-
-## Earlier: v1.1.3-alpha
-
-Changed the install path only: the install script works on macOS (Apple Silicon) and Linux arm64, and every archive has a SHA-256 file that the script verifies.
 
 ## What works today
 
 | Area | State | Notes |
 |---|---|---|
-| Schema language (`.cham`) | Working | Entities, fields, relations, defaults (`uuid()`, `now()`, literals), `unique`, `nullable`, `vector(N)`, arrays |
+| Schema language (`.cham`) | Working | Entities, fields, relations, defaults (`uuid()`, `now()`, literals), `unique`, `nullable`, `vector(N)` (needs the pgvector extension, see below), arrays |
 | Type checker (`validate`, `check`) | Working | Rejects invalid primary keys, `vector(0)`, mismatched has-many keys and cycles between entities |
 | Migrations (`migrate`) | Partial | Create-only: `CREATE TABLE IF NOT EXISTS` in a deterministic order. Existing tables are left as they are. |
 | Schema Vault | Working | Versions with a SHA-256 hash of the schema source and the parent version, stored locally. Detects edits made outside the tool. |
@@ -114,8 +82,8 @@ Changed the install path only: the install script works on macOS (Apple Silicon)
 - **`updated_at`:** ChameleonDB does not maintain it. Set it in your code when you update a row.
 - **Intel Macs and Windows on ARM** have no prebuilt binary. Build from source.
 - **Install script:** it does not install on Windows (download the archive by hand). It verifies the SHA-256 checksum of the archive, but the checksum comes from the same release page as the archive, so it detects corrupted downloads, not a compromised release. Release signing is not available yet.
-- **Readonly retry:** if the first `migrate --apply` cannot reach the database, the version is registered but a retry is refused while the project is in `readonly` mode. Set a password and `standard` mode to retry.
-- **`migrate --dry-run` creates the vault**, so a later `migrate --apply --set-mode standard` does not switch the mode (and does not say so). Run `chameleon config auth set-password` and `chameleon config set mode=standard` instead.
+- **`vector(N)`** needs the pgvector extension. ChameleonDB does not install it, and on a database without it `migrate --apply` fails with `type "vector" does not exist` (exit 8). Run `CREATE EXTENSION vector` first if you use the type.
+- **Parser messages** can show internal token numbers (`Token(20, "entity")`), and an unclosed block can get the hint "Did you mean 'entity'?".
 - **`introspect` without a vault** skips the mode check (it prints a warning). Inside a project in `readonly` mode it is blocked.
 - **Developer server** (`playground-sql serve`) is for local use only. Do not expose it to a network.
 
@@ -139,7 +107,7 @@ See the [product definition](docs/product-definition.md) for scope and the [arch
 curl -sSL https://chameleondb.dev/install | sh
 ```
 
-Supported: Linux x86-64 and arm64, macOS on Apple Silicon. The script installs `chameleon`, the shared library, the C header and a `pkg-config` file, and verifies the SHA-256 checksum of the archive. It asks before reinstalling. Set `CHAMELEON_INSTALL_DIR`, `CHAMELEON_LIB_DIR`, `CHAMELEON_INCLUDE_DIR` or `CHAMELEON_PKGCONFIG_DIR` to change the destinations. With a `CHAMELEON_LIB_DIR` other than `/usr/local/lib`, the script reports a failed check even though the files are installed; export `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS) with that directory.
+Supported: Linux x86-64 and arm64, macOS on Apple Silicon. The script installs `chameleon`, the shared library, the C header and a `pkg-config` file, and verifies the SHA-256 checksum of the archive. It asks before reinstalling. Set `CHAMELEON_INSTALL_DIR`, `CHAMELEON_LIB_DIR`, `CHAMELEON_INCLUDE_DIR` or `CHAMELEON_PKGCONFIG_DIR` to change the destinations. With a custom `CHAMELEON_LIB_DIR`, the script prints the `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS) line to add to your shell profile.
 
 On Intel Macs, build from source (below).
 
@@ -166,7 +134,7 @@ You need Go 1.25.6 or newer, a stable Rust toolchain, a C compiler and `make`.
 
 ```bash
 chameleon version
-# ChameleonDB v1.3.0-alpha
+# ChameleonDB v1.3.1-alpha
 ```
 
 ## Try it
@@ -181,7 +149,7 @@ chameleon status
 chameleon journal schema
 ```
 
-If you decline the password, the project stays in `readonly` and the next `migrate --apply` is refused until you run `chameleon config auth set-password` and `chameleon config set mode=standard`.
+If the first `migrate --apply` fails (database down, for example), fix the cause and run it again. If you decline the password, the project stays in `readonly` and the next `migrate --apply` is refused until you run `chameleon config auth set-password` and `chameleon config set mode=standard`.
 
 Use a test database. See the [documentation](https://docs.chameleondb.dev) for the schema language, queries, mutations and the security model.
 
@@ -189,6 +157,7 @@ Use a test database. See the [documentation](https://docs.chameleondb.dev) for t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v1.3.1-alpha](CHANGELOG.md) | 2026-11-29 | A failed first apply can be retried in `readonly` mode, `--set-mode` works after a dry run, example schemas checked in CI, CI fails on Go unit test failures |
 | [v1.3.0-alpha](CHANGELOG.md) | 2026-11-23 | `--json` output and stable exit codes, coding-agent rules in `CHAMELEON.md` and `init --agents`, deterministic generated output, install script fix for custom library directories |
 | [v1.2.0-alpha](CHANGELOG.md) | 2026-11-09 | `init` asks how to connect and never overwrites files, password and `standard` mode offered after the first apply, Argon2id mode password, `mode.json` tampering detected, belongs-to `Include`, `NewEngineAt`, `dashboard` removed |
 | [v1.1.3-alpha](CHANGELOG.md) | 2026-11-08 | Install script fixes for macOS and Linux arm64, SHA-256 files attached to releases |
