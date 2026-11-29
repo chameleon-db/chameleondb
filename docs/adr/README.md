@@ -28,6 +28,7 @@ Short documents that capture one significant decision each: the context, the opt
 | [0011](0011-language-runtime-and-distribution.md) | Implementation languages, runtime boundary and distribution | Proposed |
 | [0012](0012-config-flags-roadmap.md) | Configuration flags for planned features | Proposed |
 | [0013](0013-mode-and-password-threat-model.md) | Mode and password: what they protect and what they do not | Proposed |
+| [0014](0014-open-core-boundary.md) | Open-core boundary and contribution terms | Accepted |
 
 ## Template
 

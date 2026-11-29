@@ -291,7 +291,7 @@ The Open Source part of ChameleonDB stays Open Source (Agreed). The core is not 
 | **Sponsorship / grants** | Plausible for open developer infrastructure; not evidenced here. |
 | **Licensing changes** | Liquibase moved its community edition to a source-available licence in 2025; this conflicts with the commitment above and is not proposed. |
 
-No model is decided. Licence details, contribution policy, boundaries of any commercial component and the sustainability strategy are pending. **Open core** is a distribution strategy, not the idea that the business must be private. No critical security guarantee may depend on a private component without explicit justification.
+No model is decided. The license, the contribution terms and the boundary of any commercial component are recorded in [ADR-0014](adr/0014-open-core-boundary.md); the sustainability strategy is pending. **Open core** is a distribution strategy, not the idea that the business must be private. No critical security guarantee may depend on a private component without explicit justification.
 
 ## 17. Horizons and candidate epics
 
