@@ -328,6 +328,11 @@ func TestMigrateFailurePaths(t *testing.T) {
 	if _, err := v.RegisterVersion(schemaPath, "tester", "initial"); err != nil {
 		t.Fatal(err)
 	}
+	// Readonly locks the schema once a version was applied; a registered but
+	// never applied version is a first apply and is allowed.
+	if err := v.AppendLog("MIGRATE", "v001", map[string]string{"status": "applied"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := migrateCmd.RunE(nil, nil); err == nil {
 		t.Fatal("expected readonly migration error")
 	}

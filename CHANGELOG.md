@@ -8,6 +8,11 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Fixed
+- A first `migrate --apply` that fails (unreachable database, or a migration the database rejects) no longer leaves the project stuck: `readonly` now locks the schema only after the first **successful** apply, so the retry is allowed. Once a version has been applied, `readonly` refuses changes as before, also in a fresh clone whose local state is empty (the check reads the versioned `.chameleon/vault/integrity.log`).
+- `migrate --apply --set-mode standard` (and the password offer in a terminal) now runs on the first successful apply, even when an earlier `migrate --dry-run` or a failed apply created the vault. It used to do nothing, silently.
+- `--set-mode` now prints a warning when it has no effect: without `--apply`, or after a version was already applied.
+
 ## [v1.3.0] - 2026-11-23
 
 Machine-readable output and stable exit codes, rules for coding agents, and deterministic generated output. **Behavior change:** commands that failed with exit code 1 now use codes 2 to 8; see "Changed".

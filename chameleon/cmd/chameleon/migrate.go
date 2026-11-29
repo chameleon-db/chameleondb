@@ -100,14 +100,12 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		v := vault.NewVault(workDir)
 
 		// Auto-initialize vault if doesn't exist
-		createdVault := false
 		if !v.Exists() {
 			printInfo("Initializing Schema Vault...")
 			if err := v.Initialize(); err != nil {
 				journalLogger.LogError("migrate", err, map[string]interface{}{"action": "vault_init"})
 				return cliout.Errorf(cliout.CodeInternal, "failed to initialize vault: %w", err)
 			}
-			createdVault = true
 			printSuccess("Created .chameleon/vault/")
 		}
 
@@ -163,6 +161,33 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		}
 		journalLogger.Log("migrate", "started", logDetails, nil)
 
+		lastAppliedMigration, err := stateTracker.GetLastMigration()
+		if err != nil {
+			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "get_last_migration"})
+			return cliout.Errorf(cliout.CodeInternal, "failed to get last migration: %w", err)
+		}
+
+		// firstApply: no version has been applied yet, neither according to the
+		// vault (versioned, so a clone of an applied project sees it) nor to the
+		// local state. Readonly locks the schema only after the first successful
+		// apply, and the first-apply mode flow (--set-mode, the password offer)
+		// runs on that apply, whoever created the vault and however many
+		// attempts it took.
+		vaultApplied, err := v.HasAppliedVersion()
+		if err != nil {
+			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "read_applied"})
+			return cliout.Errorf(cliout.CodeIntegrityFailed, "failed to read the integrity log: %w", err)
+		}
+		firstApply := !vaultApplied && lastAppliedMigration == nil
+
+		if migrateSetMode != "" && !(applyMigration && firstApply) {
+			if applyMigration {
+				printWarning("--set-mode only applies to the first successful apply; a version was already applied, so the mode will not change")
+			} else {
+				printWarning("--set-mode only applies with --apply; the mode will not change")
+			}
+		}
+
 		// Show current vault status
 		if v.Manifest != nil && v.Manifest.CurrentVersion != "" {
 			current, _ := v.GetCurrentVersion()
@@ -174,7 +199,9 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 					return cliout.Errorf(cliout.CodeIntegrityFailed, "failed to read paranoid mode: %w", modeErr)
 				}
 
-				if mode == "readonly" {
+				if mode == "readonly" && firstApply {
+					printInfo("Paranoid Mode active: readonly (no version applied yet; the schema locks after the first successful apply)")
+				} else if mode == "readonly" {
 					printError("Read Only Paranoid Mode is active - schema modifications are blocked")
 					fmt.Println()
 					printInfo("To override (not recommended):")
@@ -185,9 +212,9 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 					journalLogger.Log("migrate", "aborted_readonly", logDetails, nil)
 					return cliout.New(cliout.CodeModeBlocked, "readonly mode: schema locked").
 						WithHint("upgrade the mode first: chameleon config auth set-password && chameleon config set mode=standard")
+				} else {
+					printInfo("Paranoid Mode active: %s", mode)
 				}
-
-				printInfo("Paranoid Mode active: %s", mode)
 			}
 		} else {
 			printInfo("No schema versions registered yet")
@@ -289,12 +316,6 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		if err != nil {
 			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "detect_changes"})
 			return cliout.Errorf(cliout.CodeInternal, "failed to detect changes: %w", err)
-		}
-
-		lastAppliedMigration, err := stateTracker.GetLastMigration()
-		if err != nil {
-			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "get_last_migration"})
-			return cliout.Errorf(cliout.CodeInternal, "failed to get last migration: %w", err)
 		}
 
 		currentVaultVersion := ""
@@ -525,7 +546,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		fmt.Printf("  Status:   applied\n")
 		fmt.Println()
 
-		if createdVault {
+		if firstApply {
 			if err := afterFirstApply(v, journalLogger, noInput(migrateNoInput), migrateSetMode); err != nil {
 				return err
 			}
@@ -563,7 +584,7 @@ func init() {
 	migrateCmd.Flags().BoolVar(&applyMigration, "apply", false, "apply migration to database")
 	migrateCmd.Flags().BoolVar(&checkOnly, "check", false, "only check for pending migrations (default)")
 	migrateCmd.Flags().BoolVar(&migrateNoInput, "no-input", false, "never ask questions (also the case without a terminal or with CI set)")
-	migrateCmd.Flags().StringVar(&migrateSetMode, "set-mode", "", "after the first apply, switch to this mode (only \"standard\"); reads the password from CHAMELEON_MODE_PASSWORD")
+	migrateCmd.Flags().StringVar(&migrateSetMode, "set-mode", "", "after the first successful apply, switch to this mode (only \"standard\"); reads the password from CHAMELEON_MODE_PASSWORD")
 
 	rootCmd.AddCommand(migrateCmd)
 }
