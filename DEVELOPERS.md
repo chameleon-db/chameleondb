@@ -88,6 +88,15 @@ Integration tests read their connection settings from environment variables, wit
 | `CHAMELEON_TEST_DB_USER` | `postgres` |
 | `CHAMELEON_TEST_DB_PASS` | `postgres` |
 
+### Example schemas
+
+`examples/` is tested by `chameleon/tests/integration/examples_test.go`, so it runs with `make test-integration` and in CI:
+
+- Every `.cham` outside `examples/test-errors/` must validate, plan and apply on a clean PostgreSQL 16, and be up to date afterwards. Use only what migrates on stock PostgreSQL (no extensions).
+- Every `.cham` in `examples/test-errors/` must fail validation with `schema_invalid` (exit 3). Its first line declares the expected error: `// expect-error: <text in the message or the hint>`.
+
+New files are picked up automatically. The example schema that `chameleon init` writes is tested the same way.
+
 To run one Go test: `cd chameleon && CGO_LDFLAGS="-L$PWD/../chameleon-core/target/release -lchameleon" CGO_CFLAGS="-I$PWD/../chameleon-core/include" LD_LIBRARY_PATH=$PWD/../chameleon-core/target/release go test ./pkg/engine -run TestName -count=1`.
 
 ## Quality gates
