@@ -10,8 +10,10 @@ import (
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/vault"
 )
 
-// afterFirstApply runs once, after the migrate --apply that created the vault,
-// while the project is in readonly mode. With a terminal it offers a password
+// afterFirstApply runs once, after the first successful migrate --apply (no
+// version applied before it, whether or not that run created the vault, and
+// also when it is the retry of a failed first apply), while the project is in
+// readonly mode. With a terminal it offers a password
 // and standard mode; with --set-mode standard it does the same from
 // CHAMELEON_MODE_PASSWORD; otherwise it does nothing, and the readonly notice
 // is the only output.

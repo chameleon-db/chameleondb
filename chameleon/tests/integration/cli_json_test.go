@@ -283,8 +283,8 @@ func TestCLIReadonlyBlocksSecondApply(t *testing.T) {
 
 // TestCLIConnectionFailedThenRetry: an unreachable database exits 6 without
 // leaking the password; the version stays registered and the next apply, with
-// the database back, applies it. Standard mode is set first because in
-// readonly mode even the retry is refused (see the PR notes).
+// the database back, applies it. Standard mode is set first because v001 is
+// already applied, so readonly would refuse the change (and its retry).
 func TestCLIConnectionFailedThenRetry(t *testing.T) {
 	p := newCLIProject(t)
 	good := p.dbURL
@@ -318,6 +318,166 @@ func TestCLIConnectionFailedThenRetry(t *testing.T) {
 	}
 	if !tableExists(t, "gadgets") {
 		t.Fatal("table gadgets was not created by the retry")
+	}
+}
+
+const cliUnreachableURL = "postgresql://postgres:it-secret-pw@127.0.0.1:1/chameleon_test"
+
+// vaultMode returns data.vault.mode from `status --json`.
+func (p *cliProject) vaultMode() string {
+	p.t.Helper()
+	env := p.want(p.run(nil, "status", "--json"), 0)
+	vault, _ := env.Data["vault"].(map[string]any)
+	mode, _ := vault["mode"].(string)
+	return mode
+}
+
+// TestCLIFirstApplyRetryAfterConnectionFailure: the first apply cannot reach
+// the database, which leaves a registered version and readonly mode. Nothing
+// was applied yet, so the retry is allowed, and --set-mode works on it.
+func TestCLIFirstApplyRetryAfterConnectionFailure(t *testing.T) {
+	p := newCLIProject(t)
+	good := p.dbURL
+
+	p.dbURL = cliUnreachableURL
+	env := p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 6)
+	if env.Errors[0].Code != "connection_failed" {
+		t.Fatalf("want connection_failed, got %+v", env.Errors)
+	}
+	if mode := p.vaultMode(); mode != "readonly" {
+		t.Fatalf("after a failed first apply the mode should still be readonly, got %q", mode)
+	}
+
+	p.dbURL = good
+	env = p.want(p.run(nil, "migrate", "--json"), 0)
+	if env.Data["pending_unapplied"] != true {
+		t.Fatalf("a plain check should report the pending version: %v", env.Data)
+	}
+
+	r := p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword},
+		"migrate", "--apply", "--json", "--no-input", "--set-mode", "standard")
+	env = p.want(r, 0)
+	if env.Data["applied"] != true || env.Data["version"] != "v001" {
+		t.Fatalf("retry did not apply v001: %v\n%s", env.Data, r)
+	}
+	if !tableExists(t, "widgets") {
+		t.Fatal("table widgets was not created by the retry")
+	}
+	if mode := p.vaultMode(); mode != "standard" {
+		t.Fatalf("--set-mode on the retry should switch to standard, got %q", mode)
+	}
+}
+
+// TestCLIFirstApplyRetryLocksAfterSuccess: without --set-mode the retry
+// applies and leaves readonly, which then refuses the next change.
+func TestCLIFirstApplyRetryLocksAfterSuccess(t *testing.T) {
+	p := newCLIProject(t)
+	good := p.dbURL
+
+	p.dbURL = cliUnreachableURL
+	p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 6)
+
+	p.dbURL = good
+	r := p.run(nil, "migrate", "--apply", "--json", "--no-input")
+	if env := p.want(r, 0); env.Data["applied"] != true {
+		t.Fatalf("retry did not apply: %v", env.Data)
+	}
+	if !strings.Contains(r.stderr, "readonly") {
+		t.Errorf("the readonly notice should follow the successful retry:\n%s", r.stderr)
+	}
+
+	p.writeSchema(cliSchemaV2)
+	env := p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 4)
+	if env.Errors[0].Code != "mode_blocked" {
+		t.Fatalf("want mode_blocked after the first successful apply, got %+v", env.Errors)
+	}
+	if tableExists(t, "gadgets") {
+		t.Fatal("a blocked apply changed the database")
+	}
+}
+
+// TestCLIApplyFailedThenRetry: the database rejects the first apply (exit 8);
+// once the conflict is removed, the retry is allowed in readonly mode.
+func TestCLIApplyFailedThenRetry(t *testing.T) {
+	p := newCLIProject(t)
+
+	ctx := context.Background()
+	runSQL := func(sql string) {
+		t.Helper()
+		conn, err := pgx.Connect(ctx, testConfig().ConnectionString())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close(ctx)
+		if _, err := conn.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+
+	runSQL(`CREATE TYPE widgets AS ENUM ('a')`)
+	p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 8)
+
+	runSQL(`DROP TYPE widgets`)
+	env := p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+	if env.Data["applied"] != true {
+		t.Fatalf("retry did not apply: %v", env.Data)
+	}
+	if !tableExists(t, "widgets") {
+		t.Fatal("table widgets was not created by the retry")
+	}
+}
+
+// TestCLIDryRunThenFirstApplySetsMode: a dry run creates the vault, and the
+// first apply after it still runs the first-apply mode flow.
+func TestCLIDryRunThenFirstApplySetsMode(t *testing.T) {
+	p := newCLIProject(t)
+
+	r := p.run(nil, "migrate", "--dry-run", "--json", "--set-mode", "standard")
+	p.want(r, 0)
+	if !strings.Contains(r.stderr, "--set-mode only applies with --apply") {
+		t.Errorf("--set-mode without --apply should warn:\n%s", r.stderr)
+	}
+
+	p.want(p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword},
+		"migrate", "--apply", "--json", "--no-input", "--set-mode", "standard"), 0)
+	if mode := p.vaultMode(); mode != "standard" {
+		t.Fatalf("--set-mode after a dry run should switch to standard, got %q", mode)
+	}
+
+	// Later applies ignore --set-mode, and say so.
+	p.writeSchema(cliSchemaV2)
+	r = p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword},
+		"migrate", "--apply", "--json", "--no-input", "--set-mode", "standard")
+	p.want(r, 0)
+	if !strings.Contains(r.stderr, "--set-mode only applies to the first successful apply") {
+		t.Errorf("--set-mode on a later apply should warn:\n%s", r.stderr)
+	}
+}
+
+// TestCLIClonedProjectStaysReadonly: local state is not versioned, the vault
+// is. A clone of an applied project (simulated by removing .chameleon/state)
+// has no local record of the apply, and readonly still refuses, both the
+// registered version and a change.
+func TestCLIClonedProjectStaysReadonly(t *testing.T) {
+	p := newCLIProject(t)
+	p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+
+	if err := os.RemoveAll(filepath.Join(p.dir, ".chameleon", "state")); err != nil {
+		t.Fatal(err)
+	}
+
+	env := p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 4)
+	if env.Errors[0].Code != "mode_blocked" {
+		t.Fatalf("want mode_blocked without local state, got %+v", env.Errors)
+	}
+
+	p.writeSchema(cliSchemaV2)
+	env = p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 4)
+	if env.Errors[0].Code != "mode_blocked" {
+		t.Fatalf("want mode_blocked for a change without local state, got %+v", env.Errors)
+	}
+	if tableExists(t, "gadgets") {
+		t.Fatal("a blocked apply changed the database")
 	}
 }
 
