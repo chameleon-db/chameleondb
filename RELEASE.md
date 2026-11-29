@@ -1,6 +1,6 @@
 # ChameleonDB releases
 
-**Current release: [v1.3.1-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.1-alpha)** (2026-11-29)
+**Current release: [v1.3.2-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.2-alpha)** (2026-11-29)
 
 This page is the overview of the current release: what it contains, what works, what does not, how to install it and what we are working on. The complete, version-by-version list of changes is the [CHANGELOG](CHANGELOG.md).
 
@@ -12,42 +12,37 @@ This page is the overview of the current release: what it contains, what works, 
 | **Database** | PostgreSQL only (integration tests run on 16; `default uuid()` needs 13 or newer, or `pgcrypto`) |
 | **Platforms** | Linux x86-64 and arm64, macOS Apple Silicon (arm64), Windows x86-64. No prebuilt binary for Intel Macs. |
 | **Components** | Rust core (parser, type checker, SQL and migration generation), Go runtime and CLI |
-| **License** | Apache 2.0 |
+| **License** | Apache 2.0 ([NOTICE](NOTICE)); name and logo under the [trademark policy](TRADEMARKS.md) |
+| **Contributing** | Under a [CLA](CLA.md), see [CONTRIBUTING.md](CONTRIBUTING.md); open-core boundary in [ADR-0014](docs/adr/0014-open-core-boundary.md) |
 | **Security** | Report vulnerabilities privately, see [SECURITY.md](SECURITY.md) |
 | **Documentation** | [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 
-## In this release: v1.3.1-alpha
+## In this release: v1.3.2-alpha
 
-A fix release for the first run of a new project. No migration is needed.
+Licensing and contribution terms. The CLI and the libraries are the same as in v1.3.1-alpha; no migration is needed.
 
-### First apply
+### License notices in every archive
 
-- **A failed first apply can be retried.** If the first `migrate --apply` cannot reach the database (exit 6) or the database rejects the migration (exit 8), run it again once the problem is fixed. Before, the project was left in `readonly` mode with a pending version and the retry was refused (exit 4).
-- **`--set-mode standard` works after a dry run.** `migrate --dry-run` followed by `migrate --apply --set-mode standard` now switches the project to `standard`. Before, the mode stayed `readonly` and nothing said so. The same applies to the password offer in a terminal and to the retry of a failed first apply.
-- **`--set-mode` warns when it does nothing:** without `--apply`, or once a version was already applied.
+The release archives for Linux, macOS and Windows now contain:
 
-`readonly` now locks the schema after the first *successful* apply. Once a version has been applied, it refuses changes exactly as before, also in a fresh clone of the repository with no local state, because "applied" is read from the versioned vault. See [Paranoid mode and the first apply](docs/cli-reference.md#paranoid-mode-and-the-first-apply).
+- `LICENSE` and `NOTICE`: ChameleonDB is licensed under the Apache License 2.0;
+- `THIRD_PARTY_LICENSES`: the full license texts of the Go and Rust dependencies compiled into the binaries, generated for each platform.
 
-### Examples and CI
+A dependency whose license is outside a permissive allowlist (MIT, BSD, Apache-2.0, ISC and similar) now fails the release and the pull request checks.
 
-- `examples/basic_schema.cham` applies on a stock PostgreSQL. Its `vector(384)` field needed the pgvector extension and was removed.
-- CI applies every example schema on PostgreSQL 16, checks that the ones in `examples/test-errors/` fail with the error they declare, and applies the schema that `chameleon init` writes.
-- CI now fails when a Go unit test fails; before, those failures were ignored.
+### Contributing
 
-### Behavior changes
+- Contributions are accepted under a [Contributor License Agreement](CLA.md). The CLA Assistant bot asks for it once, on the first pull request; contributors keep their copyright.
+- [ADR-0014](docs/adr/0014-open-core-boundary.md) records what belongs to the open-source core and what the maintainers commit to: security fixes are never withheld, features released in the core stay in the core, and the core never requires a commercial component. No commercial edition exists.
+- The name and logo are covered by the [trademark policy](TRADEMARKS.md), not by the Apache License.
 
-| Change | What to do |
-|---|---|
-| In `readonly` mode, `migrate` is allowed until the first successful apply (it was refused as soon as a version was registered). | Nothing. After the first successful apply, `readonly` behaves as before. |
-| `--set-mode` prints a warning on stderr when it has no effect. | Nothing. With `--json`, stdout is unchanged. |
+## Previous release: v1.3.1-alpha
 
-## Previous release: v1.3.0-alpha
+A failed first `migrate --apply` (database unreachable, or migration rejected) can be retried in `readonly` mode, and `--set-mode standard` works after a dry run; `readonly` locks the schema after the first successful apply. CI applies every example schema on PostgreSQL 16. Details are in the [CHANGELOG](CHANGELOG.md) and in [Paranoid mode and the first apply](docs/cli-reference.md#paranoid-mode-and-the-first-apply).
+
+## Earlier: v1.3.0-alpha
 
 `--json` output and stable exit codes (2 to 8 instead of 1) for `validate`, `status`, `verify`, `migrate` and `introspect`, rules for coding agents in `CHAMELEON.md` and `init --agents`, deterministic generated output, and an install script fix for custom library directories. Details are in the [CHANGELOG](CHANGELOG.md) and the [JSON output and exit codes](docs/cli-reference.md#json-output-and-exit-codes) reference.
-
-## Earlier: v1.2.0-alpha
-
-`init` asks how to connect and never overwrites your files, the mode password is stored with Argon2id, edits to `mode.json` are detected, `Include` works on belongs-to relations, `engine.NewEngineAt` opens a project from any directory, and the `chameleon dashboard` command was removed. Details are in the [CHANGELOG](CHANGELOG.md).
 
 ## What works today
 
@@ -113,10 +108,12 @@ On Intel Macs, build from source (below).
 
 ### Windows
 
-Download the archive from [chameleondb.dev/windows](https://www.chameleondb.dev/windows) or from the release page (`chameleon-windows-amd64.tar.gz`). It contains two files that must stay together:
+Download the archive from [chameleondb.dev/windows](https://www.chameleondb.dev/windows) or from the release page (`chameleon-windows-amd64.tar.gz`). These two files must stay together:
 
 - `chameleon.exe`
 - `chameleon.dll`
+
+The archive also contains the C header, a `pkg-config` file and the license files (`LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES`).
 
 Put them in a folder (for example `c:\chameleon\`), add that folder to `Path` (System Settings, Environment Variables), then open a new terminal.
 
@@ -134,7 +131,7 @@ You need Go 1.25.6 or newer, a stable Rust toolchain, a C compiler and `make`.
 
 ```bash
 chameleon version
-# ChameleonDB v1.3.1-alpha
+# ChameleonDB v1.3.2-alpha
 ```
 
 ## Try it
@@ -157,6 +154,7 @@ Use a test database. See the [documentation](https://docs.chameleondb.dev) for t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v1.3.2-alpha](CHANGELOG.md) | 2026-11-29 | Contributor License Agreement, open-core boundary (ADR-0014), trademark policy, license notices and third-party licenses in every release archive |
 | [v1.3.1-alpha](CHANGELOG.md) | 2026-11-29 | A failed first apply can be retried in `readonly` mode, `--set-mode` works after a dry run, example schemas checked in CI, CI fails on Go unit test failures |
 | [v1.3.0-alpha](CHANGELOG.md) | 2026-11-23 | `--json` output and stable exit codes, coding-agent rules in `CHAMELEON.md` and `init --agents`, deterministic generated output, install script fix for custom library directories |
 | [v1.2.0-alpha](CHANGELOG.md) | 2026-11-09 | `init` asks how to connect and never overwrites files, password and `standard` mode offered after the first apply, Argon2id mode password, `mode.json` tampering detected, belongs-to `Include`, `NewEngineAt`, `dashboard` removed |
