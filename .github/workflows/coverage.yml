@@ -92,6 +92,13 @@ jobs:
           done
           exit $status
 
+      - name: Check third-party licenses
+        if: ${{ !cancelled() }}
+        run: |
+          # Same check as the release workflow: fails on a dependency license
+          # outside the allowlist, so it shows up in the pull request.
+          python3 scripts/third_party_licenses.py "$RUNNER_TEMP/THIRD_PARTY_LICENSES"
+
       - name: Upload Go unit coverage to Codecov
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v5

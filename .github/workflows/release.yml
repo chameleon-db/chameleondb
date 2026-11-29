@@ -78,6 +78,16 @@ jobs:
         run: |
           go build -o chameleon ./cmd/chameleon
 
+      - name: Third-party licenses
+        shell: bash
+        run: |
+          # Lists what is compiled into this platform's binaries and fails on a
+          # license outside the allowlist (see the script's docstring).
+          PY="$(command -v python3 || command -v python)"
+          mkdir -p dist
+          "$PY" scripts/third_party_licenses.py dist/THIRD_PARTY_LICENSES
+          cp LICENSE NOTICE dist/
+
       - name: Package
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -100,7 +110,7 @@ jobs:
             echo "Cflags: -I/usr/local/include"
           } > dist/chameleon.pc
           cd dist
-          tar -czf chameleon-linux-${{ matrix.arch }}.tar.gz chameleon libchameleon.so* chameleon.h chameleon.pc
+          tar -czf chameleon-linux-${{ matrix.arch }}.tar.gz chameleon libchameleon.so* chameleon.h chameleon.pc LICENSE NOTICE THIRD_PARTY_LICENSES
           sha256sum chameleon-linux-${{ matrix.arch }}.tar.gz > chameleon-linux-${{ matrix.arch }}.sha256
 
       - name: Validate package contents
@@ -117,6 +127,9 @@ jobs:
           echo "$CONTENTS" | grep -qx "libchameleon.so"
           echo "$CONTENTS" | grep -qx "libchameleon.so.${ABI}"
           echo "$CONTENTS" | grep -qx "libchameleon.so.${VERSION}"
+          echo "$CONTENTS" | grep -qx "LICENSE"
+          echo "$CONTENTS" | grep -qx "NOTICE"
+          echo "$CONTENTS" | grep -qx "THIRD_PARTY_LICENSES"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -166,6 +179,16 @@ jobs:
         run: |
           go build -o chameleon ./cmd/chameleon
 
+      - name: Third-party licenses
+        shell: bash
+        run: |
+          # Lists what is compiled into this platform's binaries and fails on a
+          # license outside the allowlist (see the script's docstring).
+          PY="$(command -v python3 || command -v python)"
+          mkdir -p dist
+          "$PY" scripts/third_party_licenses.py dist/THIRD_PARTY_LICENSES
+          cp LICENSE NOTICE dist/
+
       - name: Package
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -188,7 +211,7 @@ jobs:
             echo "Cflags: -I/usr/local/include"
           } > dist/chameleon.pc
           cd dist
-          tar -czf chameleon-macos-arm64.tar.gz chameleon libchameleon*.dylib chameleon.h chameleon.pc
+          tar -czf chameleon-macos-arm64.tar.gz chameleon libchameleon*.dylib chameleon.h chameleon.pc LICENSE NOTICE THIRD_PARTY_LICENSES
           shasum -a 256 chameleon-macos-arm64.tar.gz > chameleon-macos-arm64.sha256
 
       - name: Validate package contents
@@ -205,6 +228,9 @@ jobs:
           echo "$CONTENTS" | grep -qx "libchameleon.dylib"
           echo "$CONTENTS" | grep -qx "libchameleon.${ABI}.dylib"
           echo "$CONTENTS" | grep -qx "libchameleon.${VERSION}.dylib"
+          echo "$CONTENTS" | grep -qx "LICENSE"
+          echo "$CONTENTS" | grep -qx "NOTICE"
+          echo "$CONTENTS" | grep -qx "THIRD_PARTY_LICENSES"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -252,6 +278,16 @@ jobs:
         run: |
           go build -o chameleon.exe ./cmd/chameleon
 
+      - name: Third-party licenses
+        shell: bash
+        run: |
+          # Lists what is compiled into this platform's binaries and fails on a
+          # license outside the allowlist (see the script's docstring).
+          PY="$(command -v python3 || command -v python)"
+          mkdir -p dist
+          "$PY" scripts/third_party_licenses.py dist/THIRD_PARTY_LICENSES
+          cp LICENSE NOTICE dist/
+
       - name: Package
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -272,7 +308,7 @@ jobs:
           Cflags: -I/usr/local/include
           "@ | Set-Content -Path dist\chameleon.pc -NoNewline
           cd dist
-          tar -czf chameleon-windows-amd64.tar.gz chameleon.exe chameleon.dll chameleon.h chameleon.pc
+          tar -czf chameleon-windows-amd64.tar.gz chameleon.exe chameleon.dll chameleon.h chameleon.pc LICENSE NOTICE THIRD_PARTY_LICENSES
           $hash = (Get-FileHash chameleon-windows-amd64.tar.gz -Algorithm SHA256).Hash.ToLower()
           "$hash  chameleon-windows-amd64.tar.gz" | Set-Content -Path chameleon-windows-amd64.sha256 -NoNewline
 
@@ -287,6 +323,9 @@ jobs:
           if (-not ($contents -contains "chameleon.dll")) { throw "missing chameleon.dll" }
           if (-not ($contents -contains "chameleon.h")) { throw "missing chameleon.h" }
           if (-not ($contents -contains "chameleon.pc")) { throw "missing chameleon.pc" }
+          foreach ($f in "LICENSE", "NOTICE", "THIRD_PARTY_LICENSES") {
+            if (-not ($contents -contains $f)) { throw "missing $f" }
+          }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

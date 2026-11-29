@@ -68,6 +68,18 @@ Otherwise it updates the version in `chameleon-core/Cargo.toml`, runs `cargo che
 
 The release workflow runs only when a `vX.Y.Z` tag is pushed; commits and pull requests do not start it. It refuses to build when the tag and the Cargo manifest version differ.
 
+### Licenses in release archives
+
+Every archive contains `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES`. The last one is generated per platform by `scripts/third_party_licenses.py`: it lists what is compiled into the binaries (the Go packages of `cmd/chameleon` and the Go standard library; the normal, non-proc-macro dependencies of the Rust core and the Rust standard library) with their full license texts.
+
+The script fails, naming the package, when a license is not in its allowlist (permissive licenses such as MIT, BSD, Apache-2.0, ISC) or a package has no license file. It also runs in the coverage workflow, so a new dependency with another license fails the pull request, not the release. To run it locally after building both parts:
+
+```bash
+python3 scripts/third_party_licenses.py /tmp/THIRD_PARTY_LICENSES
+```
+
+Adding a license to the allowlist is a decision: record it in the pull request.
+
 ## Test
 
 ```bash
