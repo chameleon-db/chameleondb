@@ -8,6 +8,10 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Added
+- Contribution and licensing terms: `CLA.md` (individual Contributor License Agreement, collected by the CLA Assistant bot on the first pull request), `NOTICE`, `TRADEMARKS.md`, and [ADR-0014](docs/adr/0014-open-core-boundary.md) (open-core boundary and contribution terms). `CONTRIBUTING.md`, the pull request template and the README link them.
+- `license = "Apache-2.0"` in `chameleon-core/Cargo.toml`.
+
 ## [v1.3.1] - 2026-11-29
 
 Fixes for the first run of a new project, and CI checks for the example schemas. No migration is needed.

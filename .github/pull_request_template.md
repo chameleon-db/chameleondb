@@ -17,3 +17,8 @@
 - [ ] Documentation updated (English); no claims beyond what is implemented
 - [ ] No vulnerability details, secrets or real connection strings included
 - [ ] ADR added or updated if this changes an architectural decision
+
+## Rights
+
+- [ ] I have the right to submit this change, and I have signed the [CLA](https://github.com/chameleon-db/chameleondb/blob/main/CLA.md) (the CLA Assistant check on this pull request must pass)
+- [ ] If AI tools were used, I reviewed the output, and it contains no code copied from sources with incompatible licenses

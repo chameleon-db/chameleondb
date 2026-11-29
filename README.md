@@ -240,7 +240,7 @@ Areas where help is especially useful: Rust (core, canonical model), Go (runtime
 
 ## License
 
-ChameleonDB is licensed under the **Apache License 2.0**.
+ChameleonDB is licensed under the **Apache License 2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)). Contributions are accepted under a [Contributor License Agreement](CLA.md); see [CONTRIBUTING.md](CONTRIBUTING.md). The name and logo are covered by the [trademark policy](TRADEMARKS.md), not by the license. What belongs to the open core is recorded in [ADR-0014](docs/adr/0014-open-core-boundary.md).
 
 ## Acknowledgments
 

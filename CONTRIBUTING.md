@@ -9,6 +9,12 @@ Thank you for your interest. ChameleonDB is an early-stage project; contribution
 - For anything larger than a small fix, comment on the issue (or open one) before writing code, so we can agree on the approach.
 - **Security problems are not reported in public issues.** See [SECURITY.md](SECURITY.md).
 
+## Scope: open core
+
+This repository is the open-source core of ChameleonDB, licensed under the [Apache License 2.0](LICENSE). The maintainers may offer commercial extensions in separate repositories in the future; none exists today. What belongs to the core, and what the maintainers commit to (security fixes are never withheld, open features stay open, the core never requires a commercial component), is in [ADR-0014](docs/adr/0014-open-core-boundary.md).
+
+For a large feature, open an issue first so we can confirm that it belongs in the core.
+
 ## Development setup
 
 See [DEVELOPERS.md](DEVELOPERS.md).
@@ -34,9 +40,21 @@ Significant decisions are recorded as ADRs in `docs/adr`. If your change needs o
 
 Agents are welcome as tools. The contributor is responsible for the change: review it, run the tests, and make sure the pull request description is accurate. Agents should follow [AGENTS.md](AGENTS.md).
 
-## Licence
+You must have the right to submit everything in your pull request, including code produced with AI tools: review the output, and do not submit code that you know or suspect was copied from a source with an incompatible license.
 
-By contributing you agree that your contributions are licensed under the project's licence ([Apache License 2.0](LICENSE)).
+## License and Contributor License Agreement
+
+Contributions are accepted under the [Apache License 2.0](LICENSE) and the [Contributor License Agreement](CLA.md) (CLA).
+
+- **You sign once.** On your first pull request, the CLA Assistant bot posts a link; sign with your GitHub account. The check must pass before a pull request is merged.
+- **You keep the copyright** in your work. You grant the project steward a copyright and patent license for your contributions.
+- **Contributing for an employer?** Your employer may own your work; write to hi@chameleondb.dev for the corporate agreement.
+
+Issues, bug reports and design feedback need no CLA.
+
+## Trademarks
+
+The name "ChameleonDB" and its logo are not licensed under the Apache License 2.0. See [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Conduct
 
