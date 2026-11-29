@@ -1,5 +1,11 @@
 // ChameleonDB Schema Example
-// Demonstrates core features including multi-backend annotations
+// Core features: types, defaults, unique, nullable fields, relations, arrays.
+//
+// Backend annotations (@cache, @olap) are parsed, but PostgreSQL is the only
+// backend today: these fields become plain columns.
+//
+// CI validates and migrates every schema in examples/ (except test-errors/)
+// against PostgreSQL 16; see chameleon/tests/integration/examples_test.go.
 
 entity User {
     id: uuid primary,
@@ -11,7 +17,7 @@ entity User {
     // Relations
     orders: [Order] via user_id,
 
-    // Multi-backend (future backends)
+    // Backend annotations (plain columns today)
     session: string @cache,
     monthly_spent: decimal @olap,
 }
@@ -42,9 +48,8 @@ entity Product {
     price: decimal,
     stock: int,
 
-    // Multi-backend
+    // Backend annotations (plain columns today)
     views_today: int @cache,
     monthly_sales: decimal @olap,
-    embedding: vector(384) @vector,
     tags: [string],
 }

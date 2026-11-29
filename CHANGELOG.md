@@ -12,6 +12,14 @@ and this project adheres to Semantic Versioning (pre-1.0).
 - A first `migrate --apply` that fails (unreachable database, or a migration the database rejects) no longer leaves the project stuck: `readonly` now locks the schema only after the first **successful** apply, so the retry is allowed. Once a version has been applied, `readonly` refuses changes as before, also in a fresh clone whose local state is empty (the check reads the versioned `.chameleon/vault/integrity.log`).
 - `migrate --apply --set-mode standard` (and the password offer in a terminal) now runs on the first successful apply, even when an earlier `migrate --dry-run` or a failed apply created the vault. It used to do nothing, silently.
 - `--set-mode` now prints a warning when it has no effect: without `--apply`, or after a version was already applied.
+- `examples/basic_schema.cham` did not apply on a stock PostgreSQL: its `vector(384)` field needs the pgvector extension, which ChameleonDB does not install. The field was removed, and the comments no longer present the backend annotations as more than plain columns.
+- CI: a failing Go unit test now fails the coverage workflow (failures were ignored), and the workflow uses the Go version from `chameleon/go.mod`.
+
+### Added
+- CI checks every schema in `examples/`: the working ones must validate and apply on PostgreSQL 16, and the ones in `examples/test-errors/` must fail with the error they declare (`// expect-error:` on their first line). The schema written by `chameleon init` is applied too.
+
+### Removed
+- `examples/test-error.cham`, a duplicate of `examples/test-errors/error-missing-colon.cham`.
 
 ## [v1.3.0] - 2026-11-23
 

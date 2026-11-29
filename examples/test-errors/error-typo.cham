@@ -1,3 +1,4 @@
+// expect-error: Did you mean 'entity'?
 entiy User {
     id: uuid primary,
 }

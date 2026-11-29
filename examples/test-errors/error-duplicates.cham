@@ -1,3 +1,4 @@
+// expect-error: Duplicate entity name 'User'
 entity User {
     id: uuid primary,
     email: string,

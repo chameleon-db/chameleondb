@@ -1,3 +1,4 @@
+// expect-error: expected one of: ":"
 entity User {
     id uuid primary,
     name: string,
