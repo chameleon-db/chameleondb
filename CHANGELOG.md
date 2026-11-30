@@ -8,6 +8,9 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Fixed
+- Release workflow: `scripts/third_party_licenses.py` failed on Windows (`UnicodeDecodeError`), so the v1.3.2-alpha Windows archive was not built. It decoded the output of `cargo metadata` with the system encoding (cp1252) instead of UTF-8.
+
 ## [v1.3.2] - 2026-11-29
 
 Contribution and licensing terms, and license notices in the release archives. No change to the CLI or the libraries; no migration is needed.

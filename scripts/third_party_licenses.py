@@ -47,7 +47,12 @@ class CommandError(Exception):
 
 
 def run(args, cwd):
-    proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    # go and cargo print UTF-8. Decode it as such: text=True alone uses the
+    # locale encoding, which is cp1252 on Windows runners and fails on
+    # non-ASCII metadata (crate authors' names, for example).
+    proc = subprocess.run(
+        args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="strict"
+    )
     if proc.returncode != 0:
         raise CommandError(f"{' '.join(args[:3])} ... failed (exit {proc.returncode}):\n{proc.stderr.strip()}")
     return proc.stdout
