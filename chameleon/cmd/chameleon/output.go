@@ -56,6 +56,13 @@ func noInput(flag bool) bool {
 // prepareOutput runs before every command (PersistentPreRunE of the root).
 func prepareOutput(cmd *cobra.Command, _ []string) error {
 	jsonCommand = cmd.CommandPath()
+	if cmd == checkCmd {
+		// check has its own --json (editor contract: {"valid", "errors"}),
+		// which is not the envelope. Execute() turned the global flag on
+		// when it saw --json in the arguments; turn it off again.
+		jsonOutput = false
+		return nil
+	}
 	if !jsonOutput {
 		return nil
 	}

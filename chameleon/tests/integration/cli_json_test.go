@@ -540,3 +540,43 @@ func TestCLIIntrospectJSON(t *testing.T) {
 	r = p.run(nil, "introspect", p.dbURL, "-o", "out.cham", "--json", "--force")
 	p.want(r, 0)
 }
+
+// check keeps its own --json (the editor contract: {"valid", "errors"}); the
+// global --json hook must not reject it or wrap it in the envelope.
+func TestCLICheckJSONKeepsEditorFormat(t *testing.T) {
+	p := newCLIProject(t)
+
+	r := p.run(nil, "check", "schemas/app.cham", "--json")
+	if r.exit != 0 {
+		t.Fatalf("valid schema: want exit 0\n%s", r)
+	}
+	var ok struct {
+		Valid  bool  `json:"valid"`
+		Errors []any `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &ok); err != nil || !ok.Valid {
+		t.Fatalf("valid schema: want {valid:true}, got %v\n%s", err, r)
+	}
+
+	p.writeSchema("entity Broken {\n")
+	r = p.run(nil, "check", "schemas/app.cham", "--json")
+	// Editors read the document, so an invalid schema still exits 0 here.
+	if r.exit != 0 {
+		t.Fatalf("invalid schema: want exit 0 with --json\n%s", r)
+	}
+	var bad struct {
+		Valid  bool `json:"valid"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &bad); err != nil {
+		t.Fatalf("invalid schema: stdout is not JSON: %v\n%s", err, r)
+	}
+	if bad.Valid || len(bad.Errors) == 0 {
+		t.Fatalf("invalid schema: want valid=false with errors\n%s", r)
+	}
+	if strings.Contains(r.stdout, "schema_version") {
+		t.Fatalf("check must not print the envelope\n%s", r)
+	}
+}
