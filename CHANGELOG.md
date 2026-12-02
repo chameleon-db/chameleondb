@@ -9,6 +9,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 ## [Unreleased]
 
 ### Fixed
+- `chameleon check --json` failed with `usage_error` (exit 2) since the global `--json` contract: the root hook rejected it. `check` keeps its own editor format (`{"valid", "errors"}`, exit 0 for invalid schemas too), not the envelope. Editor integrations that call it work again. A new integration test covers it.
 - Release workflow: `scripts/third_party_licenses.py` failed on Windows (`UnicodeDecodeError`), so the v1.3.2-alpha Windows archive was not built. It decoded the output of `cargo metadata` with the system encoding (cp1252) instead of UTF-8.
 
 ## [v1.3.2] - 2026-11-29
