@@ -8,9 +8,12 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+## [v1.3.3] - 2026-12-02
+
+A fix for editor integrations. No migration is needed.
+
 ### Fixed
 - `chameleon check --json` failed with `usage_error` (exit 2) since the global `--json` contract: the root hook rejected it. `check` keeps its own editor format (`{"valid", "errors"}`, exit 0 for invalid schemas too), not the envelope. Editor integrations that call it work again. A new integration test covers it.
-- Release workflow: `scripts/third_party_licenses.py` failed on Windows (`UnicodeDecodeError`), so the v1.3.2-alpha Windows archive was not built. It decoded the output of `cargo metadata` with the system encoding (cp1252) instead of UTF-8.
 
 ## [v1.3.2] - 2026-11-29
 
@@ -20,6 +23,9 @@ Contribution and licensing terms, and license notices in the release archives. N
 - Contribution and licensing terms: `CLA.md` (individual Contributor License Agreement, collected by the CLA Assistant bot on the first pull request), `NOTICE`, `TRADEMARKS.md`, and [ADR-0014](docs/adr/0014-open-core-boundary.md) (open-core boundary and contribution terms). `CONTRIBUTING.md`, the pull request template and the README link them.
 - `license = "Apache-2.0"` in `chameleon-core/Cargo.toml`.
 - Release archives contain `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES` (the license texts of the Go and Rust dependencies compiled into the binaries). `scripts/third_party_licenses.py` generates the file and fails the release, and the pull request checks, when a dependency has a license outside a permissive allowlist.
+
+### Fixed
+- Release workflow: `scripts/third_party_licenses.py` failed on Windows (`UnicodeDecodeError`), so the first v1.3.2-alpha tag did not build the Windows archive (the tag was moved after the fix). It decoded the output of `cargo metadata` with the system encoding (cp1252) instead of UTF-8.
 
 ## [v1.3.1] - 2026-11-29
 

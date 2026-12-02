@@ -1,6 +1,6 @@
 # ChameleonDB releases
 
-**Current release: [v1.3.2-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.2-alpha)** (2026-11-29)
+**Current release: [v1.3.3-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.3-alpha)** (2026-12-02)
 
 This page is the overview of the current release: what it contains, what works, what does not, how to install it and what we are working on. The complete, version-by-version list of changes is the [CHANGELOG](CHANGELOG.md).
 
@@ -17,26 +17,17 @@ This page is the overview of the current release: what it contains, what works, 
 | **Security** | Report vulnerabilities privately, see [SECURITY.md](SECURITY.md) |
 | **Documentation** | [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 
-## In this release: v1.3.2-alpha
+## In this release: v1.3.3-alpha
 
-Licensing and contribution terms. The CLI and the libraries are the same as in v1.3.1-alpha; no migration is needed.
+A fix for editor integrations. The rest of the CLI and the libraries are the same as in v1.3.2-alpha; no migration is needed.
 
-### License notices in every archive
+`chameleon check --json` failed with `usage_error` (exit 2) since the global `--json` contract arrived in v1.3.0-alpha, so editor extensions that call it got no diagnostics. It works again and keeps its own format, `{"valid": ..., "errors": [...]}`, which is not the envelope of the other commands. With `--json` it exits 0 for an invalid schema too, because editors read the document. Details are in the [CHANGELOG](CHANGELOG.md).
 
-The release archives for Linux, macOS and Windows now contain:
+## Previous release: v1.3.2-alpha
 
-- `LICENSE` and `NOTICE`: ChameleonDB is licensed under the Apache License 2.0;
-- `THIRD_PARTY_LICENSES`: the full license texts of the Go and Rust dependencies compiled into the binaries, generated for each platform.
+Licensing and contribution terms. The release archives contain `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES` (the licenses of the Go and Rust dependencies compiled into the binaries), and a dependency with a license outside a permissive allowlist fails the release and the pull request checks. Contributions are accepted under a [CLA](CLA.md); [ADR-0014](docs/adr/0014-open-core-boundary.md) records the open-core boundary, and the name and logo are covered by the [trademark policy](TRADEMARKS.md). Details are in the [CHANGELOG](CHANGELOG.md).
 
-A dependency whose license is outside a permissive allowlist (MIT, BSD, Apache-2.0, ISC and similar) now fails the release and the pull request checks.
-
-### Contributing
-
-- Contributions are accepted under a [Contributor License Agreement](CLA.md). The CLA Assistant bot asks for it once, on the first pull request; contributors keep their copyright.
-- [ADR-0014](docs/adr/0014-open-core-boundary.md) records what belongs to the open-source core and what the maintainers commit to: security fixes are never withheld, features released in the core stay in the core, and the core never requires a commercial component. No commercial edition exists.
-- The name and logo are covered by the [trademark policy](TRADEMARKS.md), not by the Apache License.
-
-## Previous release: v1.3.1-alpha
+## Earlier: v1.3.1-alpha
 
 A failed first `migrate --apply` (database unreachable, or migration rejected) can be retried in `readonly` mode, and `--set-mode standard` works after a dry run; `readonly` locks the schema after the first successful apply. CI applies every example schema on PostgreSQL 16. Details are in the [CHANGELOG](CHANGELOG.md) and in [Paranoid mode and the first apply](docs/cli-reference.md#paranoid-mode-and-the-first-apply).
 
@@ -53,7 +44,7 @@ A failed first `migrate --apply` (database unreachable, or migration rejected) c
 | Migrations (`migrate`) | Partial | Create-only: `CREATE TABLE IF NOT EXISTS` in a deterministic order. Existing tables are left as they are. |
 | Schema Vault | Working | Versions with a SHA-256 hash of the schema source and the parent version, stored locally. Detects edits made outside the tool. |
 | Integrity modes | Working | `readonly`, `standard`, `privileged`, `emergency`. They guard against accidental changes through the CLI; they are not access control and do not set database permissions. The password is stored with Argon2id. |
-| JSON output and exit codes | Working | `--json` on `validate`, `status`, `verify`, `migrate`, `introspect`; stable exit codes. Other commands do not support `--json` yet. |
+| JSON output and exit codes | Working | `--json` on `validate`, `status`, `verify`, `migrate`, `introspect`; stable exit codes. `check --json` has its own editor format. Other commands do not support `--json` yet. |
 | Journal | Working | Operation log with `journal last`, `migrations`, `errors`, `schema` and `search` |
 | Introspection | Working | Generates a schema from PostgreSQL and warns about columns it cannot map |
 | Go data-access layer | Working, frozen | Query and mutation builders with eager loading, write guards (no update or delete without a filter) and typed constraint errors. Scope under review ([ADR-0007](docs/adr/0007-data-access-layer-scope.md)). |
