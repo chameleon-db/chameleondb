@@ -1,0 +1,70 @@
+[
+  {
+    "Name": "canon_foreign_events",
+    "Columns": [
+      {
+        "Name": "id",
+        "Type": "bigint",
+        "Nullable": false,
+        "PrimaryKey": true,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "code",
+        "Type": "character varying",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": true,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "small",
+        "Type": "smallint",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "1",
+        "ForeignKey": null
+      },
+      {
+        "Name": "happened_at",
+        "Type": "timestamp with time zone",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "CURRENT_TIMESTAMP",
+        "ForeignKey": null
+      },
+      {
+        "Name": "day",
+        "Type": "date",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": true,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "amount",
+        "Type": "numeric",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "payload",
+        "Type": "jsonb",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      }
+    ]
+  }
+]

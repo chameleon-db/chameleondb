@@ -1,0 +1,36 @@
+// Schema S of the round-trip experiment (E1-12, ADR-0005).
+// It covers the provisional canonical subset with types that migrate on a
+// stock PostgreSQL 16 (no extensions): every scalar type, an array, nullable
+// columns, each kind of default, primary keys, a unique column and two
+// foreign keys declared through has-many relations.
+
+entity CanonAuthor {
+    id: uuid primary default uuid_v4(),
+    email: string unique,
+    display_name: string,
+    age: int nullable,
+    rating: float default 0.5,
+    balance: decimal,
+    active: bool default true,
+    visits: int default -3,
+    nickname: string nullable default "anon",
+    tags: [string] nullable,
+    created_at: timestamp default now(),
+    books: [CanonBook] via author_id,
+}
+
+entity CanonBook {
+    id: uuid primary,
+    title: string,
+    author_id: uuid,
+    author: CanonAuthor,
+    reviews: [CanonReview] via book_id,
+}
+
+entity CanonReview {
+    id: uuid primary,
+    book_id: uuid,
+    stars: int,
+    body: string nullable,
+    book: CanonBook,
+}

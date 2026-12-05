@@ -1,0 +1,18 @@
+// Spellings with the same meaning: uuid_v4() for uuid(), parenthesised
+// defaults, 1.0 for 1 on a float column, modifiers in another order.
+entity Customer {
+    id: uuid default (uuid_v4()) primary,
+    email: string unique,
+    name: string,
+    age: int nullable,
+    credit: float default 1.0,
+    created_at: timestamp default (now()),
+    orders: [Purchase] via customer_id,
+}
+
+entity Purchase {
+    id: uuid primary,
+    total: decimal,
+    customer_id: uuid,
+    customer: Customer,
+}

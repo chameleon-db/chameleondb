@@ -6,6 +6,7 @@ pub mod typechecker;
 pub mod query;
 pub mod sql;
 pub mod migration;
+pub mod canonical;
 
 pub use ast::*;
 pub use parser::parse_schema;

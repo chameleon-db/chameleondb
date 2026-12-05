@@ -1,0 +1,17 @@
+// the has-many relation, and its foreign key, is removed
+entity Customer {
+    id: uuid primary default uuid(),
+    email: string unique,
+    name: string,
+    age: int nullable,
+    credit: float default 1,
+    created_at: timestamp default now(),
+    
+}
+
+entity Purchase {
+    id: uuid primary,
+    total: decimal,
+    customer_id: uuid,
+    customer: Customer,
+}

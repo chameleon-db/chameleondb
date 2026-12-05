@@ -1,0 +1,6 @@
+// expect-error: both map to the storage name 'accounts.email'
+entity Account {
+    id: uuid primary,
+    email: string,
+    Email: string,
+}

@@ -1,0 +1,25 @@
+// Has-many relations give foreign keys; belongs-to relations are logical only.
+entity User {
+    id: uuid primary,
+    orders: [Order] via user_id,
+    posts: [Post] via author_id,
+}
+
+entity Order {
+    id: uuid primary,
+    user_id: uuid,
+    user: User,
+    items: [OrderItem] via order_id,
+}
+
+entity OrderItem {
+    id: uuid primary,
+    order_id: uuid,
+    order: Order,
+}
+
+entity Post {
+    id: uuid primary,
+    author_id: uuid,
+    author: User,
+}

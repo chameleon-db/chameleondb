@@ -1,0 +1,17 @@
+// the belongs-to relation is removed (logical only)
+entity Customer {
+    id: uuid primary default uuid(),
+    email: string unique,
+    name: string,
+    age: int nullable,
+    credit: float default 1,
+    created_at: timestamp default now(),
+    orders: [Purchase] via customer_id,
+}
+
+entity Purchase {
+    id: uuid primary,
+    total: decimal,
+    customer_id: uuid,
+
+}

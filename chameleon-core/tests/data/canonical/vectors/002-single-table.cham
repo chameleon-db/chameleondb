@@ -1,0 +1,5 @@
+entity User {
+    id: uuid primary,
+    email: string unique,
+    name: string,
+}

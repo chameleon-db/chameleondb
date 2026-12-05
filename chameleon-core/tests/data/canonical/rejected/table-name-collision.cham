@@ -1,0 +1,3 @@
+// expect-error: both map to the storage name 'users'
+entity User { id: uuid primary, }
+entity USER { id: uuid primary, }
