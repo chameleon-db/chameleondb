@@ -70,7 +70,7 @@ Dispositions: **keep** (core to the vision), **rework** (keep the name, change b
 }
 ```
 
-- `schema_version` changes only when a field is removed or changes meaning. New fields can be added without a bump, so parse leniently.
+- `schema_version` changes only when a field is removed, changes type, or changes meaning. A field's meaning is the question it answers (for example `matches_current`: "is the merged schema the current version?"); a better way of computing the same answer is not a change of meaning, and is listed in the CHANGELOG with a field that says how the answer was computed (such as `compared_by`) and, when useful, a new field that keeps the old computation. New fields can be added without a bump, so parse leniently.
 - `ok` is `true` exactly when `errors` is empty. `data` is always an object and `errors` always an array, never `null`.
 - `data` may be filled on failure too (for example `verify` lists the versions it checked).
 - `errors[].code` is one of the codes below. `hint`, `file`, `line`, `column` and `snippet` appear only when known.
@@ -100,13 +100,13 @@ The exit code is the same with and without `--json`.
 |---|---|
 | `validate` | `valid` (bool), `source` (file or `project schemas`) |
 | `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
-| `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`) |
+| `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
 | `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
 | `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
-`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm1:sha256:<64 hex>`; `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names are unchanged.
+`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm1:sha256:<64 hex>`; `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names and `schema_version` are unchanged (the questions they answer are the same). For the byte comparison these fields made before, `verify` has `schema_file.content_matches_current`.
 
 ## Schema identity
 

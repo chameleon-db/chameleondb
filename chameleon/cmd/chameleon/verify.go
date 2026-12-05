@@ -56,6 +56,11 @@ type verifySchemaFile struct {
 	MatchesCurrent *bool `json:"matches_current,omitempty"`
 	// ComparedBy is "schema_digest", or "hash" when either side has no digest.
 	ComparedBy string `json:"compared_by,omitempty"`
+	// ContentMatchesCurrent reports whether the merged file has the same
+	// bytes as the current version's snapshot (its content hash), the check
+	// matches_current made before v1.4.0. Nil when there is no current
+	// version to compare with.
+	ContentMatchesCurrent *bool `json:"content_matches_current,omitempty"`
 }
 
 type verifyReport struct {
@@ -155,6 +160,13 @@ func runVerify(cmd *cobra.Command, args []string) error {
 			if curErr == nil && readErr == nil {
 				matches, report.SchemaFile.ComparedBy = v.CompareWithVersion(current, content)
 			}
+			sameBytes := false
+			if curErr == nil {
+				if fileHash, hashErr := v.ComputeSchemaHash(schemaPath); hashErr == nil {
+					sameBytes = fileHash == current.Hash
+				}
+			}
+			report.SchemaFile.ContentMatchesCurrent = &sameBytes
 			report.SchemaFile.MatchesCurrent = &matches
 			by := "schema digest"
 			if report.SchemaFile.ComparedBy == vault.ComparedByHash {

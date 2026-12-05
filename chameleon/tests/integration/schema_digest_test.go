@@ -162,6 +162,10 @@ func TestCLISchemaDigestOnV133Vault(t *testing.T) {
 	if env.Data["valid"] != true || file["matches_current"] != true || file["compared_by"] != "schema_digest" {
 		t.Fatalf("verify: %v", env.Data)
 	}
+	// The merged file was reformatted, so its bytes differ from the snapshot.
+	if file["content_matches_current"] != false {
+		t.Fatalf("verify content_matches_current: %v", file)
+	}
 
 	// A real change is a new version with a new digest.
 	p.writeSchema(strings.Replace(digestV003Schema, "    title: string,\n", "    title: string,\n    body: string nullable,\n", 1))

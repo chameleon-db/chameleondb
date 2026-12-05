@@ -236,6 +236,9 @@ func TestVerifyComparesSchemaFileByDigest(t *testing.T) {
 	if r.SchemaFile.MatchesCurrent == nil || !*r.SchemaFile.MatchesCurrent || r.SchemaFile.ComparedBy != vault.ComparedBySchemaDigest {
 		t.Fatalf("schema_file: %+v", r.SchemaFile)
 	}
+	if r.SchemaFile.ContentMatchesCurrent == nil || *r.SchemaFile.ContentMatchesCurrent {
+		t.Fatalf("other bytes must not match by content: %+v", r.SchemaFile)
+	}
 	if !r.Valid || len(r.Versions) != 3 {
 		t.Fatalf("report: %+v", r)
 	}
@@ -256,6 +259,16 @@ func TestVerifyComparesSchemaFileByDigest(t *testing.T) {
 	if err := migrateVaultDigests(vault.NewVault(dir)); err != nil {
 		t.Fatal(err)
 	}
+	// The exact bytes of the stored snapshot match by content too.
+	snapshot, err := os.ReadFile(filepath.Join(dir, vault.VaultDirName, vault.VersionsDirName, "v003.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = run(string(snapshot))
+	if r.SchemaFile.ContentMatchesCurrent == nil || !*r.SchemaFile.ContentMatchesCurrent || !*r.SchemaFile.MatchesCurrent {
+		t.Fatalf("identical bytes: %+v", r.SchemaFile)
+	}
+
 	r = run(v003Source)
 	digests := 0
 	for _, ver := range r.Versions {
