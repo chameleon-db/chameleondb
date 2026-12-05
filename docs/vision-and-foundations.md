@@ -268,7 +268,7 @@ AI can help explain schema differences, summarise risks, propose alternatives, d
 
 Deterministic checks run through verifiable mechanisms; AI recommendations are distinguished from validation results and are subject to policy and authority.
 
-**Proposed emphasis:** agents are a first-class *client* of the governance model. The practical safeguard is credential separation: an agent receives only an application-level role and can *propose* changes, while applying them requires the migrator path with the required approval. Tool interfaces for agents (for example an MCP server exposing proposal and plan operations, but not apply) are a later epic. Vendors already ship such features for teams; the opportunity is a lightweight, open, deterministic option for small teams.
+**Proposed emphasis:** agents are a first-class *client* of the governance model. The practical safeguard is credential separation: an agent receives only an application-level role and can *propose* changes, while applying them requires the migrator path with the required approval. Tool interfaces for agents (for example an MCP server exposing proposal and plan operations, but not apply) are a later epic; the proposed design of the read-only server is in [ADR-0015](adr/0015-agent-interface.md). Vendors already ship such features for teams; the opportunity is a lightweight, open, deterministic option for small teams.
 
 ## 16. Open source, sustainability and business model
 
