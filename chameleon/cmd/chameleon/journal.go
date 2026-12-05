@@ -314,6 +314,13 @@ func showVersionDetail(v *vault.Vault, version string) {
 	fmt.Println()
 	fmt.Printf("📋 Schema Version: %s\n", version)
 	fmt.Println("─────────────────────────────────────────")
+	if entry.SchemaDigest != "" {
+		fmt.Printf("Digest:    %s\n", entry.SchemaDigest)
+	} else if entry.SchemaDigestError != "" {
+		fmt.Printf("Digest:    none (%s)\n", entry.SchemaDigestError)
+	} else {
+		fmt.Println("Digest:    not recorded yet (registered before v1.4.0; the next 'migrate --apply' records it)")
+	}
 	fmt.Printf("Hash:      %s\n", entry.Hash)
 	fmt.Printf("Timestamp: %s\n", entry.Timestamp.Format("2006-01-02T15:04:05Z"))
 	fmt.Printf("Author:    %s\n", entry.Author)

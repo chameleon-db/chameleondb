@@ -478,11 +478,14 @@ fn encoding_is_compact_sorted_and_float_free() {
 
 #[test]
 fn strings_use_minimal_json_escaping() {
-    let c = canonicalize_source("entity A { id: uuid primary, s: string default \"a\\tb/ñ\", }")
-        .unwrap();
+    let c = canonicalize_source(
+        "entity A { id: uuid primary, s: string default \"a\\tb/ñ\\\\\\\"\", }",
+    )
+    .unwrap();
     let json = c.to_canonical_json();
-    // The DSL keeps `\t` as two characters; JSON escapes the backslash only.
-    assert!(json.contains(r#""value":"a\\tb/ñ""#), "{}", json);
+    // The DSL decodes `\t`, `\\` and `\"`; JSON writes the tab as `\t`,
+    // escapes the backslash and the quote, and leaves `/` and `ñ` as they are.
+    assert!(json.contains(r#""value":"a\tb/ñ\\\"""#), "{}", json);
 }
 
 // ─── Digest strings ───

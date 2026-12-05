@@ -1,4 +1,5 @@
 use crate::ast::{Schema, Entity, RelationKind};
+use crate::canonical::{canonicalize, CanonicalSchema};
 use crate::sql::naming::entity_to_table;
 use super::type_map::{to_postgres_type, to_postgres_default};
 
@@ -18,14 +19,21 @@ pub struct Migration {
 /// `ALTER`: running it against a database that already has the tables is a
 /// no-op for those tables. Output is deterministic (stable column order).
 pub fn generate_migration(schema: &Schema) -> Result<Migration, MigrationError> {
+    // Foreign keys are read from the canonical model, so the migration and
+    // the schema digest derive them in one place.
+    let canonical =
+        canonicalize(schema).map_err(|e| MigrationError::InvalidSchema(e.to_string()))?;
+
     // 1. Resolve creation order (dependencies first)
     let order = resolve_creation_order(schema)?;
 
     // 2. Generate CREATE TABLE for each entity in order
     let mut statements = Vec::new();
     for entity_name in &order {
-        let entity = schema.get_entity(entity_name).unwrap();
-        let sql = generate_create_table(entity, schema)?;
+        let entity = schema
+            .get_entity(entity_name)
+            .ok_or_else(|| MigrationError::UnknownEntity(entity_name.clone()))?;
+        let sql = generate_create_table(entity, &canonical)?;
         statements.push((entity_name.clone(), sql));
     }
 
@@ -41,7 +49,7 @@ pub fn generate_migration(schema: &Schema) -> Result<Migration, MigrationError> 
 }
 
 /// Generate a single CREATE TABLE statement
-fn generate_create_table(entity: &Entity, schema: &Schema) -> Result<String, MigrationError> {
+fn generate_create_table(entity: &Entity, canonical: &CanonicalSchema) -> Result<String, MigrationError> {
     let table_name = entity_to_table(&entity.name);
     let mut columns = Vec::new();
     let mut constraints = Vec::new();
@@ -77,45 +85,21 @@ fn generate_create_table(entity: &Entity, schema: &Schema) -> Result<String, Mig
         columns.push(col);
     }
 
-    // Foreign key constraints from HasMany relations in OTHER entities
-    // that point TO this entity
-    for other_entity in &schema.entities {
-        if other_entity.name == entity.name {
-            continue;
-        }
-        for relation in other_entity.sorted_relations() {
-            if relation.target_entity == entity.name && relation.kind == RelationKind::HasMany {
-                // The FK is in other_entity, not here — skip
-            }
-        }
-    }
-
-    // Foreign key constraints FROM this entity
-    // Look at HasMany relations where THIS entity is the target
-    // → that means another entity has a FK field pointing here
-    // But actually, FKs are defined by fields like user_id in Order
-    // We detect them by matching HasMany relations
-    for other_entity in &schema.entities {
-        for relation in other_entity.sorted_relations() {
-            if relation.kind == RelationKind::HasMany
-                && relation.target_entity == entity.name
-            {
-                // other_entity HasMany this entity via FK
-                // The FK field is IN this entity
-                if let Some(fk) = &relation.foreign_key {
-                    let other_table = entity_to_table(&other_entity.name);
-                    constraints.push(format!(
-                        "    FOREIGN KEY ({}) REFERENCES {}(id)",
-                        fk, other_table
-                    ));
-                }
-            }
+    // Foreign keys: a has-many relation `Owner.items: [Item] via owner_id`
+    // puts a key on Item's table that references Owner's primary key. The
+    // canonical table lists them sorted and without duplicates.
+    if let Some(table) = canonical.storage.tables.iter().find(|t| t.name == table_name) {
+        for fk in &table.foreign_keys {
+            constraints.push(format!(
+                "    FOREIGN KEY ({}) REFERENCES {}({})",
+                fk.columns.join(", "),
+                fk.referenced_table,
+                fk.referenced_columns.join(", ")
+            ));
         }
     }
 
-    // Stable constraint order (relations come from a HashMap)
     constraints.sort();
-    constraints.dedup();
 
     // Build CREATE TABLE
     let mut all_parts = columns;
@@ -188,6 +172,9 @@ fn topo_sort(
 pub enum MigrationError {
     CircularDependency(String),
     UnknownEntity(String),
+    /// The schema has no canonical form (for example, a has-many relation
+    /// on an entity without a primary key).
+    InvalidSchema(String),
 }
 
 impl std::fmt::Display for MigrationError {
@@ -197,6 +184,8 @@ impl std::fmt::Display for MigrationError {
                 write!(f, "Circular dependency detected at '{}'", name),
             MigrationError::UnknownEntity(name) =>
                 write!(f, "Unknown entity: '{}'", name),
+            MigrationError::InvalidSchema(reason) =>
+                write!(f, "Invalid schema: {}", reason),
         }
     }
 }

@@ -47,7 +47,7 @@ pub unsafe extern "C" fn chameleon_parse_schema(
         }
     };
 
-    let schema = match parse_schema(input_str) {
+    let schema = match parse_schema_caught(input_str) {
         Ok(s) => s,
         Err(e) => {
             let json = serde_json::to_string(&e)
@@ -122,9 +122,15 @@ pub unsafe extern "C" fn chameleon_validate_schema(
 
     let mut validation_errors: Vec<ValidationErrorJson> = Vec::new();
 
-    match crate::parser::parse_schema(c_str) {
+    match parse_schema_caught(c_str) {
         Ok(schema) => {
-            let result = crate::typechecker::type_check(&schema);
+            let result = match std::panic::catch_unwind(|| crate::typechecker::type_check(&schema)) {
+                Ok(result) => result,
+                Err(_) => {
+                    set_error(error_out, "Internal error while checking the schema");
+                    return ChameleonResult::InternalError;
+                }
+            };
             
             if result.errors.is_empty() {
                 let result_json = ValidationResultJson {
@@ -324,12 +330,28 @@ pub unsafe extern "C" fn chameleon_generate_migration(
         }
     };
 
-    match crate::migration::generator::generate_migration(&schema) {
+    let generated = std::panic::catch_unwind(|| crate::migration::generator::generate_migration(&schema));
+    let Ok(generated) = generated else {
+        set_error(error_out, "Internal error while generating the migration");
+        return ChameleonResult::InternalError;
+    };
+    match generated {
         Ok(migration) => {
-            let c_str = CString::new(migration.sql).unwrap();
-            let ptr = c_str.into_raw();
-            *error_out = ptr;
-            ChameleonResult::Ok
+            // The SQL is returned through `error_out`; without it there is
+            // nowhere to put it.
+            if error_out.is_null() {
+                return ChameleonResult::InternalError;
+            }
+            match CString::new(migration.sql) {
+                Ok(c_str) => {
+                    *error_out = c_str.into_raw();
+                    ChameleonResult::Ok
+                }
+                Err(_) => {
+                    set_error(error_out, "Generated SQL contains a NUL byte");
+                    ChameleonResult::InternalError
+                }
+            }
         }
         Err(e) => {
             set_error(error_out, &format!("Migration generation error: {}", e));
@@ -454,13 +476,14 @@ pub extern "C" fn generate_mutation_sql(
 
 // HELPER FUNCTION
 
-/// Shared body of the naming functions: read `input` as UTF-8, apply `f`,
-/// and return a newly allocated string, or NULL with a message in
-/// `error_out`. Panics inside `f` are caught and reported as errors.
-unsafe fn naming_call(
+/// Shared body of the functions that map one string to another: read
+/// `input` as UTF-8, apply `f`, and return a newly allocated string, or NULL
+/// with a message in `error_out`. Panics inside `f` are caught and reported
+/// as errors.
+unsafe fn string_call(
     input: *const c_char,
     error_out: *mut *mut c_char,
-    f: fn(&str) -> String,
+    f: fn(&str) -> Result<String, String>,
 ) -> *mut c_char {
     if !error_out.is_null() {
         *error_out = ptr::null_mut();
@@ -469,27 +492,45 @@ unsafe fn naming_call(
         set_error(error_out, "Input string is null");
         return ptr::null_mut();
     }
-    let name = match CStr::from_ptr(input).to_str() {
+    let text = match CStr::from_ptr(input).to_str() {
         Ok(s) => s,
         Err(_) => {
             set_error(error_out, "Input is not valid UTF-8");
             return ptr::null_mut();
         }
     };
-    let result = match std::panic::catch_unwind(|| f(name)) {
-        Ok(r) => r,
+    let result = match std::panic::catch_unwind(|| f(text)) {
+        Ok(Ok(r)) => r,
+        Ok(Err(message)) => {
+            set_error(error_out, &message);
+            return ptr::null_mut();
+        }
         Err(_) => {
-            set_error(error_out, "Internal error while deriving a name");
+            set_error(error_out, "Internal error");
             return ptr::null_mut();
         }
     };
     match CString::new(result) {
         Ok(c_str) => c_str.into_raw(),
         Err(_) => {
-            set_error(error_out, "Derived name contains a NUL byte");
+            set_error(error_out, "Result contains a NUL byte");
             ptr::null_mut()
         }
     }
+}
+
+fn entity_to_table(name: &str) -> Result<String, String> {
+    Ok(crate::sql::naming::entity_to_table(name))
+}
+
+fn table_to_entity(name: &str) -> Result<String, String> {
+    Ok(crate::sql::naming::table_to_entity(name))
+}
+
+fn schema_digest(source: &str) -> Result<String, String> {
+    crate::canonical::canonicalize_source(source)
+        .map(|c| c.digest().to_string())
+        .map_err(|e| e.to_string())
 }
 
 /// Table name of an entity, under the one naming rule (`sql::naming`,
@@ -509,7 +550,7 @@ pub unsafe extern "C" fn chameleon_entity_to_table(
     entity_name: *const c_char,
     error_out: *mut *mut c_char,
 ) -> *mut c_char {
-    naming_call(entity_name, error_out, crate::sql::naming::entity_to_table)
+    string_call(entity_name, error_out, entity_to_table)
 }
 
 /// Suggested entity name for an existing table, the best-effort inverse of
@@ -523,7 +564,40 @@ pub unsafe extern "C" fn chameleon_table_to_entity(
     table_name: *const c_char,
     error_out: *mut *mut c_char,
 ) -> *mut c_char {
-    naming_call(table_name, error_out, crate::sql::naming::table_to_entity)
+    string_call(table_name, error_out, table_to_entity)
+}
+
+/// Canonical digest of a schema, `chm1:sha256:<64 hex>` (ADR-0005): the
+/// identity of what the schema means, independent of formatting, comments
+/// and declaration order. `source` is `.cham` text; it is parsed, type-checked
+/// and canonicalized.
+///
+/// A digest identifies content. It is not a signature: whoever can rewrite a
+/// schema can also recompute its digest.
+///
+/// # Safety
+/// - `source` must be NULL or a valid NUL-terminated C string.
+/// - `error_out` may be NULL. When not NULL, it is set to NULL on success and
+///   to an error message on failure (NULL input, invalid UTF-8, or a schema
+///   that does not parse, does not type-check or has no canonical form).
+/// - Returns NULL on error. Free a non-NULL result and any error message with
+///   `chameleon_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_schema_digest(
+    source: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(source, error_out, schema_digest)
+}
+
+/// `parse_schema`, with a panic reported as an internal error: no panic may
+/// cross the FFI boundary.
+fn parse_schema_caught(input: &str) -> Result<Schema, ChameleonError> {
+    std::panic::catch_unwind(|| parse_schema(input)).unwrap_or_else(|_| {
+        Err(ChameleonError::InternalError {
+            message: "Internal error while parsing the schema".to_string(),
+        })
+    })
 }
 
 unsafe fn set_error(error_out: *mut *mut c_char, message: &str) {
@@ -582,7 +656,7 @@ mod tests {
 
     #[test]
     fn test_naming_ffi_null_input_returns_error() {
-        for f in [chameleon_entity_to_table, chameleon_table_to_entity] {
+        for f in [chameleon_entity_to_table, chameleon_table_to_entity, chameleon_schema_digest] {
             let (out, err) = naming(f, ptr::null());
             assert!(out.is_none());
             assert_eq!(err.as_deref(), Some("Input string is null"));
@@ -592,7 +666,7 @@ mod tests {
     #[test]
     fn test_naming_ffi_invalid_utf8_returns_error() {
         let bytes: &[u8] = &[b'U', 0xff, 0xfe, 0];
-        for f in [chameleon_entity_to_table, chameleon_table_to_entity] {
+        for f in [chameleon_entity_to_table, chameleon_table_to_entity, chameleon_schema_digest] {
             let (out, err) = naming(f, bytes.as_ptr() as *const c_char);
             assert!(out.is_none());
             assert_eq!(err.as_deref(), Some("Input is not valid UTF-8"));
@@ -608,6 +682,128 @@ mod tests {
             assert!(!out.is_null());
             assert_eq!(CStr::from_ptr(out).to_str().unwrap(), "users");
             chameleon_free_string(out);
+        }
+    }
+
+    #[test]
+    fn test_schema_digest_ffi_matches_the_core() {
+        let source = "entity User {\n    id: uuid primary,\n    email: string unique,\n}\n";
+        let expected = crate::canonical::canonicalize_source(source).unwrap().digest();
+        let input = CString::new(source).unwrap();
+        let (out, err) = naming(chameleon_schema_digest, input.as_ptr());
+        assert_eq!(err, None);
+        assert_eq!(out.as_deref(), Some(expected.as_str()));
+        assert!(out.unwrap().starts_with("chm1:sha256:"));
+
+        // Formatting and comments do not change the digest.
+        let reformatted = CString::new("// users\nentity User { email: string unique, id: uuid primary, }").unwrap();
+        assert_eq!(
+            naming(chameleon_schema_digest, reformatted.as_ptr()).0.as_deref(),
+            Some(expected.as_str())
+        );
+    }
+
+    #[test]
+    fn test_schema_digest_ffi_reports_schemas_without_canonical_form() {
+        for (source, message) in [
+            ("entity {", "does not parse"),
+            ("entity A { id: uuid primary, b: Missing, }", "not valid"),
+            ("entity A { id: uuid primary, s: string default \"C:\\p\", }", "Unknown escape"),
+            ("", ""),
+        ] {
+            let input = CString::new(source).unwrap();
+            let (out, err) = naming(chameleon_schema_digest, input.as_ptr());
+            if source.is_empty() {
+                // An empty schema is valid and has a digest.
+                assert!(out.is_some() && err.is_none(), "{:?} {:?}", out, err);
+                continue;
+            }
+            assert!(out.is_none(), "{}: {:?}", source, out);
+            let err = err.unwrap_or_default();
+            assert!(err.contains(message), "{}: {}", source, err);
+        }
+    }
+
+    #[test]
+    fn test_schema_digest_ffi_accepts_null_error_out_and_clears_it() {
+        unsafe {
+            assert!(chameleon_schema_digest(ptr::null(), ptr::null_mut()).is_null());
+            let bad = CString::new("entity {").unwrap();
+            assert!(chameleon_schema_digest(bad.as_ptr(), ptr::null_mut()).is_null());
+
+            // A stale pointer in error_out is overwritten with NULL on success
+            // (it is not freed: it belongs to the caller).
+            let mut sentinel: c_char = 0;
+            let mut stale: *mut c_char = &mut sentinel;
+            let good = CString::new("entity A { id: uuid primary, }").unwrap();
+            let out = chameleon_schema_digest(good.as_ptr(), &mut stale);
+            assert!(!out.is_null());
+            assert!(stale.is_null());
+            chameleon_free_string(out);
+        }
+    }
+
+    /// Schema JSON for `chameleon_generate_migration`, from parsed source.
+    fn schema_json(source: &str) -> CString {
+        let schema = crate::parser::parse_schema(source).unwrap();
+        CString::new(serde_json::to_string(&schema).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn test_generate_migration_ffi_handles_null_error_out_and_nul_bytes() {
+        let json = schema_json("entity A { id: uuid primary, s: string default \"x\", }");
+        unsafe {
+            assert_eq!(
+                chameleon_generate_migration(json.as_ptr(), ptr::null_mut()),
+                ChameleonResult::InternalError
+            );
+
+            let mut out: *mut c_char = ptr::null_mut();
+            assert_eq!(chameleon_generate_migration(json.as_ptr(), &mut out), ChameleonResult::Ok);
+            assert!(CStr::from_ptr(out).to_str().unwrap().contains("DEFAULT 'x'"));
+            chameleon_free_string(out);
+
+            // A NUL character can reach a default through the JSON escape
+            // \u0000; it is an error, not a panic.
+            let with_nul = json.to_str().unwrap().replace("\"x\"", "\"a\\u0000b\"");
+            let with_nul = CString::new(with_nul).unwrap();
+            let mut out: *mut c_char = ptr::null_mut();
+            assert_eq!(
+                chameleon_generate_migration(with_nul.as_ptr(), &mut out),
+                ChameleonResult::InternalError
+            );
+            assert_eq!(CStr::from_ptr(out).to_str().unwrap(), "Generated SQL contains a NUL byte");
+            chameleon_free_string(out);
+        }
+    }
+
+    #[test]
+    fn test_generate_migration_ffi_reports_schemas_without_canonical_form() {
+        // Has-many on an entity without a primary key.
+        let json = schema_json("entity O { name: string, items: [I] via o_id, }\nentity I { id: uuid primary, o_id: uuid, }");
+        let mut out: *mut c_char = ptr::null_mut();
+        unsafe {
+            assert_eq!(
+                chameleon_generate_migration(json.as_ptr(), &mut out),
+                ChameleonResult::ValidationError
+            );
+            assert!(CStr::from_ptr(out).to_str().unwrap().contains("primary key"));
+            chameleon_free_string(out);
+        }
+    }
+
+    #[test]
+    fn test_string_call_catches_panics() {
+        fn boom(_: &str) -> Result<String, String> {
+            panic!("boom")
+        }
+        let input = CString::new("x").unwrap();
+        let mut err: *mut c_char = ptr::null_mut();
+        unsafe {
+            let out = string_call(input.as_ptr(), &mut err, boom);
+            assert!(out.is_null());
+            assert_eq!(CStr::from_ptr(err).to_str().unwrap(), "Internal error");
+            chameleon_free_string(err);
         }
     }
 

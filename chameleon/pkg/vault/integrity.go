@@ -70,40 +70,13 @@ func (v *Vault) VerifyIntegrity() (*VerificationResult, error) {
 	return result, nil
 }
 
-// verifyVersion verifies a single version's integrity
+// verifyVersion checks that the stored snapshot of a version still has the
+// content hash recorded in its hash file and in the manifest. It does not
+// check the schema digest: a digest is an identity, and recomputing it with a
+// newer core could legitimately differ (ADR-0005).
 func (v *Vault) verifyVersion(entry *VersionEntry) error {
-	vaultPath := filepath.Join(v.RootPath, VaultDirName)
-
-	// Read stored hash
-	hashPath := filepath.Join(vaultPath, HashesDirName, entry.Version+".hash")
-	storedHash, err := os.ReadFile(hashPath)
-	if err != nil {
-		return fmt.Errorf("hash file missing: %w", err)
-	}
-
-	// Read version file
-	versionPath := filepath.Join(vaultPath, VersionsDirName, entry.Version+".json")
-	versionData, err := os.ReadFile(versionPath)
-	if err != nil {
-		return fmt.Errorf("version file missing: %w", err)
-	}
-
-	// Compute current hash
-	hasher := sha256.New()
-	hasher.Write(versionData)
-	currentHash := hex.EncodeToString(hasher.Sum(nil))
-
-	// Compare
-	if currentHash != string(storedHash) {
-		return fmt.Errorf("hash mismatch (expected: %s, got: %s)", storedHash, currentHash)
-	}
-
-	// Also verify against entry.Hash
-	if currentHash != entry.Hash {
-		return fmt.Errorf("manifest hash mismatch")
-	}
-
-	return nil
+	_, err := v.readVerifiedSnapshot(entry)
+	return err
 }
 
 // SaveVersion saves a version snapshot to vault

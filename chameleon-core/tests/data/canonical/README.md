@@ -1,6 +1,6 @@
-# Canonical digest test vectors (`chm1`, spike prototype)
+# Canonical digest test vectors (`chm1`)
 
-Test data of the canonical schema digest spike (E1-12, [ADR-0005](../../../../docs/adr/0005-canonical-schema-digest.md)). The format is a **prototype**: nothing in the CLI or the vault uses it yet, and the digests below may change before E1-13 fixes the format. Report: [docs/spikes/e1-12-canonical-digest.md](../../../../docs/spikes/e1-12-canonical-digest.md).
+Test data of the canonical schema digest ([ADR-0005](../../../../docs/adr/0005-canonical-schema-digest.md)). Since v1.4.0 the vault records this digest for every version (`schema_digest`) and `migrate`, `status` and `verify` compare schemas by it, so a changed digest changes what those commands report for existing projects. Design notes and the evidence behind the format: [docs/spikes/e1-12-canonical-digest.md](../../../../docs/spikes/e1-12-canonical-digest.md).
 
 A digest identifies content. It is not a signature: whoever can rewrite a schema can also recompute its digest.
 

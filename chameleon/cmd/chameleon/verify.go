@@ -18,9 +18,13 @@ var verifyCmd = &cobra.Command{
 	
 Verifies:
   • Manifest validity
-  • Version file integrity (hash verification)
-  • Schema file consistency
-  • No tampering detection
+  • Version snapshots: each still has the content hash recorded when it was
+    registered (SHA-256 of its bytes)
+  • Schema file: whether the merged schema is the current version (compared
+    by schema digest, or by content hash when either side has no digest)
+
+These checks detect accidental or unexpected changes to vault files. They do
+not stop someone who can rewrite both a snapshot and its hashes.
 
 Exits 0 when every check passes, 5 when the integrity check fails and 7 when
 there is no vault. With --json it prints one document with the details.`,
@@ -37,13 +41,26 @@ type verifyVersion struct {
 	Version string `json:"version"`
 	OK      bool   `json:"ok"`
 	Issue   string `json:"issue,omitempty"`
+	// SchemaDigest is the digest recorded in the manifest (since v1.4.0);
+	// empty for a version that has none yet.
+	SchemaDigest string `json:"schema_digest,omitempty"`
 }
 
 // verifySchemaFile is the result for the merged schema file.
 type verifySchemaFile struct {
 	Exists bool `json:"exists"`
 	// MatchesCurrent is nil when there is no current version to compare with.
+	// Since v1.4.0 it compares schema identity (see ComparedBy), so a merged
+	// file that differs from the snapshot only in comments or formatting
+	// matches.
 	MatchesCurrent *bool `json:"matches_current,omitempty"`
+	// ComparedBy is "schema_digest", or "hash" when either side has no digest.
+	ComparedBy string `json:"compared_by,omitempty"`
+	// ContentMatchesCurrent reports whether the merged file has the same
+	// bytes as the current version's snapshot (its content hash), the check
+	// matches_current made before v1.4.0. Nil when there is no current
+	// version to compare with.
+	ContentMatchesCurrent *bool `json:"content_matches_current,omitempty"`
 }
 
 type verifyReport struct {
@@ -87,14 +104,21 @@ func runVerify(cmd *cobra.Command, args []string) error {
 
 	report := verifyReport{Valid: result.Valid, Versions: []verifyVersion{}, Issues: append([]string{}, result.Issues...)}
 
+	recordedDigest := func(version string) string {
+		if entry, err := v.GetVersion(version); err == nil {
+			return entry.SchemaDigest
+		}
+		return ""
+	}
+
 	for _, version := range result.VersionsOK {
 		fmt.Printf("  ✓ %s integrity OK\n", version)
-		report.Versions = append(report.Versions, verifyVersion{Version: version, OK: true})
+		report.Versions = append(report.Versions, verifyVersion{Version: version, OK: true, SchemaDigest: recordedDigest(version)})
 	}
 
 	for i, version := range result.VersionsFail {
 		fmt.Printf("  ❌ %s integrity FAILED\n", version)
-		entry := verifyVersion{Version: version}
+		entry := verifyVersion{Version: version, SchemaDigest: recordedDigest(version)}
 		if i < len(result.Issues) {
 			fmt.Printf("     %s\n", result.Issues[i])
 			entry.Issue = result.Issues[i]
@@ -103,7 +127,7 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	}
 
 	if len(result.VersionsFail) == 0 {
-		fmt.Println("  ✓ No tampering detected")
+		fmt.Println("  ✓ Every snapshot matches its recorded hash")
 	}
 
 	fmt.Println()
@@ -128,15 +152,28 @@ func runVerify(cmd *cobra.Command, args []string) error {
 		fmt.Println("  ✓ schema *.cham exists")
 		report.SchemaFile.Exists = true
 
-		// Check if matches current version
+		// Check if it is the current version
 		if v.Manifest.CurrentVersion != "" {
-			current, _ := v.GetCurrentVersion()
-			currentHash, _ := v.ComputeSchemaHash(schemaPath)
-
-			matches := current != nil && currentHash == current.Hash
+			matches := false
+			current, curErr := v.GetCurrentVersion()
+			content, readErr := os.ReadFile(schemaPath)
+			if curErr == nil && readErr == nil {
+				matches, report.SchemaFile.ComparedBy = v.CompareWithVersion(current, content)
+			}
+			sameBytes := false
+			if curErr == nil {
+				if fileHash, hashErr := v.ComputeSchemaHash(schemaPath); hashErr == nil {
+					sameBytes = fileHash == current.Hash
+				}
+			}
+			report.SchemaFile.ContentMatchesCurrent = &sameBytes
 			report.SchemaFile.MatchesCurrent = &matches
+			by := "schema digest"
+			if report.SchemaFile.ComparedBy == vault.ComparedByHash {
+				by = "content hash"
+			}
 			if matches {
-				fmt.Printf("  ✓ Matches %s hash\n", v.Manifest.CurrentVersion)
+				fmt.Printf("  ✓ Matches %s (%s)\n", v.Manifest.CurrentVersion, by)
 			} else {
 				fmt.Printf("  ⚠️  Modified (not matching %s)\n", v.Manifest.CurrentVersion)
 			}
@@ -155,9 +192,9 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	fmt.Printf("❌ %d integrity issues found\n", len(result.Issues))
 	fmt.Println()
 	fmt.Println("🔧 Recovery options:")
-	fmt.Println("   • Check integrity.log for audit trail")
+	fmt.Println("   • Check integrity.log for the recorded history")
 	fmt.Println("   • Review recent changes to vault files")
-	fmt.Println("   • Contact your DBA if tampering is suspected")
+	fmt.Println("   • Contact your DBA if the change is unexpected")
 
 	details := make([]cliout.Detail, 0, len(result.Issues))
 	for _, issue := range result.Issues {
@@ -165,6 +202,6 @@ func runVerify(cmd *cobra.Command, args []string) error {
 	}
 	return cliout.Errorf(cliout.CodeIntegrityFailed, "%d integrity issues found", len(result.Issues)).
 		WithDetails(details...).
-		WithHint("check .chameleon/vault/integrity.log for the audit trail").
+		WithHint("check .chameleon/vault/integrity.log for the recorded history").
 		AsSilent()
 }

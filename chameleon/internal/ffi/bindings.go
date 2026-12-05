@@ -21,6 +21,7 @@ extern int chameleon_generate_sql(const char* query_json, const char* schema_jso
 extern int chameleon_generate_migration(const char* schema_json, char** error_out);
 char* chameleon_entity_to_table(const char* entity_name, char** error_out);
 char* chameleon_table_to_entity(const char* table_name, char** error_out);
+char* chameleon_schema_digest(const char* source, char** error_out);
 */
 import "C"
 import (
@@ -199,7 +200,7 @@ func GenerateMigration(schemaJSON string) (string, error) {
 // The result is not validated as an identifier; quote it with
 // engine.QuoteIdent before it reaches SQL.
 func EntityToTable(entityName string) (string, error) {
-	return namingCall(entityName, func(in *C.char, errOut **C.char) *C.char {
+	return stringCall(entityName, "name", func(in *C.char, errOut **C.char) *C.char {
 		return C.chameleon_entity_to_table(in, errOut)
 	})
 }
@@ -208,24 +209,43 @@ func EntityToTable(entityName string) (string, error) {
 // best-effort inverse of EntityToTable (order_items -> OrderItem). Acronyms
 // are not recovered (http_servers -> HttpServer).
 func TableToEntity(tableName string) (string, error) {
-	return namingCall(tableName, func(in *C.char, errOut **C.char) *C.char {
+	return stringCall(tableName, "name", func(in *C.char, errOut **C.char) *C.char {
 		return C.chameleon_table_to_entity(in, errOut)
 	})
 }
 
-// namingCall passes name to a Rust naming function and frees what it returns.
-// A Go string may contain NUL bytes, which C would silently truncate, so such
-// names are rejected here.
-func namingCall(name string, call func(*C.char, **C.char) *C.char) (string, error) {
-	if strings.IndexByte(name, 0) >= 0 {
-		return "", errors.New("name contains a NUL byte")
+// SchemaDigestPrefix starts every canonical digest of the current format.
+const SchemaDigestPrefix = "chm1:sha256:"
+
+// SchemaDigest returns the canonical digest of a schema, implemented in the
+// Rust core (chameleon-core/src/canonical, ADR-0005):
+// "chm1:sha256:<64 hex digits>". Two schemas that differ only in formatting,
+// comments or declaration order share it.
+//
+// source is .cham text. The error says why there is no digest: the schema
+// does not parse, does not type-check or has no canonical form.
+//
+// A digest identifies content; it is not a signature.
+func SchemaDigest(source string) (string, error) {
+	return stringCall(source, "schema", func(in *C.char, errOut **C.char) *C.char {
+		return C.chameleon_schema_digest(in, errOut)
+	})
+}
+
+// stringCall passes input to a Rust function that returns a new string, and
+// frees what it returns. A Go string may contain NUL bytes, which C would
+// silently truncate, so such input is rejected here. what names the input
+// in error messages.
+func stringCall(input, what string, call func(*C.char, **C.char) *C.char) (string, error) {
+	if strings.IndexByte(input, 0) >= 0 {
+		return "", fmt.Errorf("%s contains a NUL byte", what)
 	}
 
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
+	cInput := C.CString(input)
+	defer C.free(unsafe.Pointer(cInput))
 
 	var cError *C.char
-	cResult := call(cName, &cError)
+	cResult := call(cInput, &cError)
 	if cError != nil {
 		defer C.chameleon_free_string(cError)
 	}
@@ -233,7 +253,7 @@ func namingCall(name string, call func(*C.char, **C.char) *C.char) (string, erro
 		if cError != nil {
 			return "", errors.New(C.GoString(cError))
 		}
-		return "", errors.New("name derivation failed")
+		return "", fmt.Errorf("%s: the core returned no result", what)
 	}
 	defer C.chameleon_free_string(cResult)
 	return C.GoString(cResult), nil

@@ -17,12 +17,49 @@ pub fn parse_schema(input: &str) -> Result<Schema, ChameleonError> {
     }
 }
 
+/// Decode the escapes of a string literal. `body` is the text between the
+/// quotes, which starts at byte `start` of the source.
+///
+/// The escapes are `\"`, `\\`, `\n`, `\r` and `\t`. Any other character
+/// after a backslash is an error at the position of the backslash, so new
+/// escapes can be added later without changing the value of a schema that
+/// parses today.
+pub(crate) fn unescape_string_literal(
+    body: &str,
+    start: usize,
+) -> Result<String, crate::error::GrammarError> {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let decoded = match chars.next().map(|(_, e)| e) {
+            Some('"') => '"',
+            Some('\\') => '\\',
+            Some('n') => '\n',
+            Some('r') => '\r',
+            Some('t') => '\t',
+            _ => {
+                return Err(crate::error::GrammarError {
+                    message: "Unknown escape in string literal: use \\\" \\\\ \\n \\r or \\t",
+                    location: start + i,
+                })
+            }
+        };
+        out.push(decoded);
+    }
+    Ok(out)
+}
+
 /// Convert byte offset to (line, column) in source text
 fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
     
-    for (i, ch) in source.chars().enumerate() {
+    // `offset` is a byte offset, so iterate with byte indices.
+    for (i, ch) in source.char_indices() {
         if i >= offset {
             break;
         }
@@ -56,13 +93,15 @@ fn extract_snippet(source: &str, line: usize, column: usize) -> String {
     
     // Show the error pointer
     snippet.push_str(&format!("{:>width$} │ ", "", width = line_num_width));
-    for _ in 0..(column - 1) {
+    for _ in 0..column.saturating_sub(1) {
         snippet.push(' ');
     }
     
     // Calculate how many characters to underline
-    let token_len = target_line[column - 1..]
+    // `column` counts characters, not bytes.
+    let token_len = target_line
         .chars()
+        .skip(column.saturating_sub(1))
         .take_while(|c| !c.is_whitespace() && *c != ',' && *c != '{' && *c != '}')
         .count()
         .max(1);
@@ -469,5 +508,76 @@ fn test_expected_list_does_not_repeat_type_keywords_where_a_name_fits() {
     // After ":" a type is expected, and the keywords are listed.
     let err = parse_schema("entity A { id: , }").unwrap_err();
     assert!(err.to_string().contains("\"timestamp\"") || format!("{:?}", err).contains("timestamp"), "{:?}", err);
+}
+
+#[test]
+fn test_string_literal_escapes_are_decoded() {
+    let src = r#"entity E {
+    id: uuid primary,
+    a: string default "say \"hi\"",
+    b: string default "C:\\temp",
+    c: string default "tab\there\nline\r",
+    d: string default "",
+    e: string default "it's",
+    f: string default("\\"),
+}"#;
+    let schema = parse_schema(src).unwrap();
+    let e = schema.get_entity("E").unwrap();
+    let default = |name: &str| e.fields.get(name).unwrap().default.clone();
+    assert_eq!(default("a"), Some(DefaultValue::StringLiteral("say \"hi\"".to_string())));
+    assert_eq!(default("b"), Some(DefaultValue::StringLiteral("C:\\temp".to_string())));
+    assert_eq!(default("c"), Some(DefaultValue::StringLiteral("tab\there\nline\r".to_string())));
+    assert_eq!(default("d"), Some(DefaultValue::StringLiteral(String::new())));
+    assert_eq!(default("e"), Some(DefaultValue::StringLiteral("it's".to_string())));
+    assert_eq!(default("f"), Some(DefaultValue::StringLiteral("\\".to_string())));
+}
+
+#[test]
+fn test_unknown_string_escapes_are_parse_errors() {
+    for (literal, column) in [
+        (r#""C:\profiles""#, 26),
+        (r#""ok \q""#, 27),
+        (r#""\u0041""#, 24),
+        (r#""\0""#, 24),
+        (r#""é\x""#, 25),
+    ] {
+        let src = format!("entity E {{\n    id: uuid primary,\n    s: string default {},\n}}", literal);
+        let result = std::panic::catch_unwind(|| parse_schema(&src));
+        let err = result.unwrap_or_else(|_| panic!("parser panicked on {}", literal)).unwrap_err();
+        let ChameleonError::ParseError(detail) = err else { panic!("{}: expected a parse error", literal) };
+        assert!(detail.message.contains("Unknown escape in string literal"), "{}: {}", literal, detail.message);
+        assert_eq!((detail.line, detail.column), (3, column), "{}: {:?}", literal, detail);
+    }
+}
+
+#[test]
+fn test_unescape_string_literal_reports_the_backslash_offset() {
+    assert_eq!(unescape_string_literal("ab", 10).unwrap(), "ab");
+    let err = unescape_string_literal("ab\\z", 10).unwrap_err();
+    assert_eq!(err.location, 12);
+    // A trailing backslash cannot come from the lexer, but must not panic.
+    assert_eq!(unescape_string_literal("ab\\", 0).unwrap_err().location, 2);
+}
+
+#[test]
+fn test_parse_errors_never_panic_with_non_ascii_text() {
+    // Insert multi-byte characters into a small schema: one in the comment
+    // on the first line, and one at every position after it. Parsing returns
+    // Ok or Err, never panics, and the reported column is inside the line.
+    let base = "// c\nentity A { id: uuid primary, s: string default \"x\", }\n";
+    let first_line_end = base.find('\n').unwrap();
+    for (a, b) in [("é", "Ñ"), ("€", "é"), ("😀", "€"), ("é", "😀")] {
+        let with_first = format!("{}{}{}", &base[..3], a, &base[3..]);
+        let start = first_line_end + a.len();
+        for (i, _) in with_first.char_indices().filter(|(i, _)| *i >= start) {
+            let src = format!("{}{}{}", &with_first[..i], b, &with_first[i..]);
+            let result = std::panic::catch_unwind(|| parse_schema(&src));
+            assert!(result.is_ok(), "parser panicked at insert position {} of {:?}", i, b);
+            if let Ok(Err(ChameleonError::ParseError(detail))) = result {
+                let line = src.lines().nth(detail.line.saturating_sub(1)).unwrap_or("");
+                assert!(detail.column <= line.chars().count() + 1, "{:?} for {:?}", detail, src);
+            }
+        }
+    }
 }
 }

@@ -391,4 +391,36 @@ mod tests {
         let zeta = sql.find("zeta BIGINT").unwrap();
         assert!(id < alpha && alpha < zeta, "unexpected column order:\n{}", sql);
     }
+
+    #[test]
+    fn test_foreign_key_references_the_owner_primary_key() {
+        let schema = crate::parser::parse_schema(
+            r#"
+            entity Author { code: string primary, books: [Book] via authorCode, }
+            entity Book { id: uuid primary, authorCode: string, }
+            "#,
+        )
+        .unwrap();
+        let sql = generate_migration(&schema).unwrap().sql;
+        // The key column is the storage name of `authorCode` (unquoted names
+        // fold to lower case), and the referenced column is Author's primary
+        // key, not a fixed `id`.
+        assert!(
+            sql.contains("FOREIGN KEY (authorcode) REFERENCES authors(code)"),
+            "{}",
+            sql
+        );
+    }
+
+    #[test]
+    fn test_has_many_on_entity_without_primary_key_is_an_error() {
+        let schema = crate::parser::parse_schema(
+            "entity Owner { name: string, items: [Item] via owner_id, }\n\
+             entity Item { id: uuid primary, owner_id: uuid, }",
+        )
+        .unwrap();
+        let err = generate_migration(&schema).unwrap_err();
+        assert!(matches!(err, MigrationError::InvalidSchema(_)), "{:?}", err);
+        assert!(err.to_string().contains("primary key"), "{}", err);
+    }
 }

@@ -90,6 +90,19 @@ mod tests {
         assert_eq!(to_postgres_default(&DefaultValue::FloatLiteral(3.5)), "3.5");
     }
 
+    /// The value comes decoded from the parser; only `'` is doubled, because
+    /// PostgreSQL (with `standard_conforming_strings`, the default since 9.1)
+    /// reads a backslash in a plain string literal as itself.
+    #[test]
+    fn string_defaults_are_written_as_their_decoded_value() {
+        let schema = crate::parser::parse_schema(
+            r#"entity E { id: uuid primary, s: string default "it's \"q\" C:\\t", }"#,
+        )
+        .unwrap();
+        let default = schema.get_entity("E").unwrap().fields["s"].default.clone().unwrap();
+        assert_eq!(to_postgres_default(&default), r#"'it''s "q" C:\t'"#);
+    }
+
     /// `docs/types.md` documents every scalar DSL type with its PostgreSQL
     /// mapping and canonical name. The table between the `type-table`
     /// markers must match the generator and `canonical::vocabulary`.

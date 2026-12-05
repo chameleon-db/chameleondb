@@ -1,0 +1,42 @@
+{
+  "current_version": "v003",
+  "versions": [
+    {
+      "version": "v001",
+      "hash": "3e49658ce6726a404beb6dc545144e6bcf8734c25190a7b6d498c61b31f52463",
+      "timestamp": "2026-12-05T16:22:23.740106955Z",
+      "author": "fixture",
+      "parent": null,
+      "locked": true,
+      "changes_summary": "Initial schema",
+      "files": [
+        ".chameleon/state/schema.merged.cham"
+      ]
+    },
+    {
+      "version": "v002",
+      "hash": "efca6cbab958337ea00b7f080b076412efbf1e106b1fdbc6fb0a6a904d7e7d53",
+      "timestamp": "2026-12-05T16:22:23.740507932Z",
+      "author": "fixture",
+      "parent": "v001",
+      "locked": true,
+      "changes_summary": "Schema modified",
+      "files": [
+        ".chameleon/state/schema.merged.cham"
+      ]
+    },
+    {
+      "version": "v003",
+      "hash": "1df6c7c3d826a82b6ab37573d810e8386d4906f6bba41099bae8ac69f3ff26fe",
+      "timestamp": "2026-12-05T16:22:23.740859324Z",
+      "author": "fixture",
+      "parent": "v002",
+      "locked": true,
+      "changes_summary": "Schema modified",
+      "files": [
+        ".chameleon/state/schema.merged.cham"
+      ]
+    }
+  ],
+  "paranoid_mode": "readonly"
+}

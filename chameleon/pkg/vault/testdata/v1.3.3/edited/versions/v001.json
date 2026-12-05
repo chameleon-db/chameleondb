@@ -1,0 +1,11 @@
+// ==========================================
+// From: schemas/schema.cham
+// ==========================================
+entity User {
+    id: uuid primary,
+    email: string unique,
+    name: string nullable,
+    created_at: timestamp default now(),
+}
+
+

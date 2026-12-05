@@ -54,6 +54,18 @@ One kind of default per type. There are no other default functions.
 
 `check` and `migrate` reject any other combination. A literal outside the range of its type (for example `default 9223372036854775808` on an `int`) is a parse error.
 
+### String literals
+
+A string literal is written between double quotes. Since v1.4.0 these escapes are decoded, and the database stores the decoded value:
+
+| Escape | Value |
+|---|---|
+| `\"` | `"` |
+| `\\` | `\` |
+| `\n`, `\r`, `\t` | line feed, carriage return, tab |
+
+Any other backslash sequence (`\p`, `\u0041`, `\0`) is a parse error, so a Windows path is written `"C:\\temp"`. A single quote needs no escape (`"it's"`). Before v1.4.0 nothing was decoded: `"a\"b"` stored `a\"b` with its backslash.
+
 ## Names
 
 Type keywords are types only after the `:` of a field. Anywhere a field or relation name goes, they are ordinary names: `date: date`, `json: json nullable` and `timestamp: timestamp default now()` are valid. Entity names and relation targets cannot be type keywords; a lower-case word after `:` is read as a type (`a: date,`), a capitalised one as an entity (`b: Date,`).
