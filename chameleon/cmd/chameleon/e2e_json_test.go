@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/vault"
 )
 
 // These tests run the real CLI: the test binary re-executes itself as the
@@ -118,6 +120,46 @@ func wantError(t *testing.T, env envelope, code string) {
 }
 
 // newProject creates a project with `chameleon init`.
+// initVault creates the Schema Vault the way the first apply does, without a
+// database. A preview (migrate, --check, --dry-run) no longer creates it.
+func initVault(t *testing.T, dir string) {
+	t.Helper()
+	if err := vault.NewVault(dir).Initialize(); err != nil {
+		t.Fatalf("initialize vault: %v", err)
+	}
+}
+
+// TestJSONPreviewLeavesNoVault: migrate, --check and --dry-run are previews.
+// They leave neither the vault nor the saved merged schema behind, so status
+// and verify still say "not initialized" and introspect is not blocked.
+func TestJSONPreviewLeavesNoVault(t *testing.T) {
+	dir := newProject(t)
+	merged := filepath.Join(dir, ".chameleon", "state", "schema.merged.cham")
+
+	for _, args := range [][]string{{"migrate"}, {"migrate", "--check"}, {"migrate", "--dry-run"}, {"migrate", "--apply", "--dry-run"}} {
+		r := runCLI(t, dir, append(args, "--json")...)
+		wantExit(t, r, 0)
+		env := parseEnvelope(t, r)
+		if env.Data["changed"] != true || env.Data["applied"] != false {
+			t.Fatalf("%v: unexpected data %v", args, env.Data)
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".chameleon", "vault")); !os.IsNotExist(err) {
+			t.Fatalf("%v created the vault (stat error: %v)", args, err)
+		}
+		if _, err := os.Stat(merged); !os.IsNotExist(err) {
+			t.Fatalf("%v saved the merged schema (stat error: %v)", args, err)
+		}
+	}
+
+	r := runCLI(t, dir, "status", "--json")
+	wantExit(t, r, 0)
+	vaultStatus, _ := parseEnvelope(t, r).Data["vault"].(map[string]any)
+	if vaultStatus["initialized"] != false {
+		t.Fatalf("status after previews: %v", vaultStatus)
+	}
+	wantExit(t, runCLI(t, dir, "verify", "--json"), 7)
+}
+
 func newProject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -245,7 +287,7 @@ func TestJSONStatusAndVerify(t *testing.T) {
 	}
 	golden(t, "status_fresh", dir, r.stdout)
 
-	wantExit(t, runCLI(t, dir, "migrate", "--dry-run"), 0)
+	initVault(t, dir)
 
 	r = runCLI(t, dir, "status", "--json")
 	wantExit(t, r, 0)
@@ -267,8 +309,8 @@ func TestJSONStatusAndVerify(t *testing.T) {
 
 func TestJSONTamperedModeFile(t *testing.T) {
 	dir := newProject(t)
-	// The vault is created by the first migrate.
-	wantExit(t, runCLI(t, dir, "migrate", "--dry-run"), 0)
+	// The vault is created by the first apply; there is no database here.
+	initVault(t, dir)
 	modePath := filepath.Join(dir, ".chameleon", "vault", "mode.json")
 	b, err := os.ReadFile(modePath)
 	if err != nil {
@@ -348,7 +390,7 @@ func TestJSONUsageErrors(t *testing.T) {
 func TestJSONIntrospectNeverPromptsAndNeverLeaksPasswords(t *testing.T) {
 	// Inside a project the vault starts in readonly mode, which blocks introspect.
 	dir := newProject(t)
-	wantExit(t, runCLI(t, dir, "migrate", "--dry-run"), 0) // creates the vault
+	initVault(t, dir)
 	r := runCLI(t, dir, "introspect", "postgresql://u:topsecret@127.0.0.1:1/db", "--json")
 	wantExit(t, r, 4)
 	wantError(t, parseEnvelope(t, r), "mode_blocked")

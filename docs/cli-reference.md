@@ -130,7 +130,8 @@ Before the release that follows v1.3.3-alpha, the Go connector used by the data-
 
 A new project starts in `readonly` mode. `readonly` locks the schema **after the first successful `migrate --apply`**: from then on, `migrate` (check or apply) is refused with `mode_blocked` until the mode is raised (`chameleon config auth set-password`, then `chameleon config set mode=standard`).
 
-- Until a version has been applied, `migrate` behaves as a first apply, whatever ran before: `migrate --dry-run`, or a first apply that failed because the database was unreachable (`connection_failed`) or rejected the SQL (`apply_failed`). The retry applies the pending version.
+- `migrate` without `--apply` (the default, `--check`, `--dry-run`) is a preview: it prints the plan and leaves the project as it was, except for the journal. It does not create the Schema Vault; the first `migrate --apply` does. Until then `status` reports no vault and `verify` exits 7 (`not_initialized`), and `introspect` is not blocked.
+- Until a version has been applied, `migrate` behaves as a first apply, also after a first apply that failed because the database was unreachable (`connection_failed`) or rejected the SQL (`apply_failed`). The retry applies the pending version.
 - `--set-mode standard` (with the password in `CHAMELEON_MODE_PASSWORD`) and the password offer in a terminal run on that first successful apply. Elsewhere `--set-mode` changes nothing and prints a warning.
 - "Applied" is read from the vault (`.chameleon/vault/integrity.log`, versioned) and from the local state (`.chameleon/state`, not versioned). A fresh clone of a project that was applied elsewhere is therefore locked too. These are plain files: someone who edits the log can change the answer, and the practical control is the review of `vault/` changes in a pull request ([ADR-0013](adr/0013-mode-and-password-threat-model.md)).
 

@@ -146,7 +146,7 @@ func printSchemaStatus(s statusSchema) {
 	switch s.State {
 	case schemaStateNoVault:
 		fmt.Println("  Status:          ⚠️  No vault initialized")
-		fmt.Println("  Action:          Run 'chameleon migrate' to start")
+		fmt.Println("  Action:          Run 'chameleon migrate --apply' to start")
 		return
 	case schemaStateNoVersions:
 		fmt.Println("  Status:          ⚠️  No versions registered")
