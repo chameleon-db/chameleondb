@@ -1,5 +1,5 @@
 use crate::ast::Schema;
-use crate::sql::naming::quote_ident;
+use crate::sql::naming::{entity_to_table, quote_ident};
 use serde_json::{json, Value};
 
 /// Check that a field name exists in the entity and render it as a quoted
@@ -72,7 +72,10 @@ fn generate_insert_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         param_index += 1;
     }
 
-    let table_name = entity_to_table(&entity.name);
+    let table_name = match quoted_table(entity) {
+        Ok(t) => t,
+        Err(e) => return error_response(&e),
+    };
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({}) RETURNING *",
         table_name,
@@ -138,7 +141,10 @@ fn generate_update_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         param_index += 1;
     }
 
-    let table_name = entity_to_table(&entity.name);
+    let table_name = match quoted_table(entity) {
+        Ok(t) => t,
+        Err(e) => return error_response(&e),
+    };
     let sql = format!(
         "UPDATE {} SET {} WHERE {} RETURNING *",
         table_name,
@@ -180,7 +186,10 @@ fn generate_delete_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         param_index += 1;
     }
 
-    let table_name = entity_to_table(&entity.name);
+    let table_name = match quoted_table(entity) {
+        Ok(t) => t,
+        Err(e) => return error_response(&e),
+    };
     let sql = format!(
         "DELETE FROM {} WHERE {}",
         table_name,
@@ -195,16 +204,11 @@ fn generate_delete_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
     })
 }
 
-/// Helper: Convert entity name to table name
-fn entity_to_table(entity_name: &str) -> String {
-    let mut table_name = String::new();
-    for (i, ch) in entity_name.chars().enumerate() {
-        if i > 0 && ch.is_uppercase() {
-            table_name.push('_');
-        }
-        table_name.push(ch.to_lowercase().next().unwrap());
-    }
-    table_name
+/// Table of an entity, under the shared naming rule (`sql::naming`), as a
+/// quoted identifier.
+fn quoted_table(entity: &crate::ast::Entity) -> Result<String, String> {
+    let table = entity_to_table(&entity.name);
+    quote_ident(&table).ok_or_else(|| format!("Invalid table name for entity '{}'", entity.name))
 }
 
 /// Helper: Build error response JSON
@@ -269,12 +273,16 @@ mod tests {
 
     // HELPER TESTS
 
+    // This module used to derive a singular, unquoted table name (`user`)
+    // that no migration creates. It now uses the shared rule (E1-17).
     #[test]
-    fn test_entity_to_table() {
-        assert_eq!(entity_to_table("User"), "user");
-        assert_eq!(entity_to_table("UserProfile"), "user_profile");
-        assert_eq!(entity_to_table("OrderItem"), "order_item");
-        assert_eq!(entity_to_table("HTTPServer"), "h_t_t_p_server");
+    fn test_table_uses_shared_naming_rule() {
+        let user = Entity::new("User".to_string());
+        assert_eq!(quoted_table(&user).unwrap(), "\"users\"");
+        let item = Entity::new("HTTPServer".to_string());
+        assert_eq!(quoted_table(&item).unwrap(), "\"http_servers\"");
+        let long = Entity::new("A".repeat(70));
+        assert!(quoted_table(&long).is_err());
     }
 
     // INSERT TESTS
@@ -296,7 +304,7 @@ fn test_insert_single_field() {
     println!("DEBUG: SQL value = {:?}", result["sql"]);
 
     assert_eq!(result["valid"], true);
-    assert!(result["sql"].as_str().unwrap().contains("INSERT INTO user"));
+    assert!(result["sql"].as_str().unwrap().contains("INSERT INTO \"users\""));
     assert!(result["sql"].as_str().unwrap().contains("email"));
     assert_eq!(result["params"][0], "email");
 }
@@ -318,7 +326,7 @@ fn test_insert_single_field() {
 
         assert_eq!(result["valid"], true);
         let sql = result["sql"].as_str().unwrap();
-        assert!(sql.contains("INSERT INTO user"));
+        assert!(sql.contains("INSERT INTO \"users\""));
         assert!(sql.contains("RETURNING *"));
         assert_eq!(result["params"].as_array().unwrap().len(), 3);
     }
@@ -369,7 +377,7 @@ fn test_insert_single_field() {
 
         assert_eq!(result["valid"], true); // SQL generated, DB will enforce NOT NULL
         let sql = result["sql"].as_str().unwrap();
-        assert!(sql.contains("INSERT INTO user"));
+        assert!(sql.contains("INSERT INTO \"users\""));
     }
 
     // UPDATE TESTS
@@ -388,7 +396,7 @@ fn test_insert_single_field() {
 
         assert_eq!(result["valid"], true);
         let sql = result["sql"].as_str().unwrap();
-        assert!(sql.contains("UPDATE user"));
+        assert!(sql.contains("UPDATE \"users\""));
         assert!(sql.contains("SET"));
         assert!(sql.contains("WHERE"));
         assert!(sql.contains("RETURNING *"));
@@ -497,7 +505,7 @@ fn test_insert_single_field() {
 
         assert_eq!(result["valid"], true);
         let sql = result["sql"].as_str().unwrap();
-        assert!(sql.contains("DELETE FROM user"));
+        assert!(sql.contains("DELETE FROM \"users\""));
         assert!(sql.contains("WHERE"));
     }
 

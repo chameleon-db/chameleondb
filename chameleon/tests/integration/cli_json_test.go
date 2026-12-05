@@ -31,6 +31,13 @@ var (
 
 // buildCLI compiles cmd/chameleon once per test run, with the environment of
 // the test (so the same CGO settings apply).
+//
+// The build runs from the module root (chameleon/), the directory the
+// Makefile's relative CGO_LDFLAGS (-L../chameleon-core/target/release) are
+// written for. Run from this package directory, that path did not exist and
+// the linker silently fell back to the -L/usr/local/lib of internal/ffi, so
+// the CLI was linked against an installed core library instead of the one
+// built from this tree.
 func buildCLI(t *testing.T) string {
 	t.Helper()
 	cliBuildOnce.Do(func() {
@@ -40,7 +47,8 @@ func buildCLI(t *testing.T) string {
 			return
 		}
 		cliBinary = filepath.Join(dir, "chameleon")
-		cmd := exec.Command("go", "build", "-o", cliBinary, "../../cmd/chameleon")
+		cmd := exec.Command("go", "build", "-o", cliBinary, "./cmd/chameleon")
+		cmd.Dir = filepath.Join("..", "..")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			cliBuildErr = fmt.Errorf("go build failed: %v\n%s", err, out)

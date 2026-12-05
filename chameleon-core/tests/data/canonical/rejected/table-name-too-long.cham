@@ -1,3 +1,3 @@
-// expect-error: which is not a storable identifier
+// expect-error: is not a valid table name
 // The plural table name is 64 characters; PostgreSQL would truncate it.
 entity Eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa { id: uuid primary, }

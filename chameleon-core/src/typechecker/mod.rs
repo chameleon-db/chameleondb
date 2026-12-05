@@ -4,7 +4,7 @@ mod constraints;
 
 use crate::ast::Schema;
 use errors::TypeCheckError;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Result of type checking a schema
 #[derive(Debug, Clone)]
@@ -88,6 +88,11 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
         }
     }
 
+    // Storage names (E1-17): what the migration would create must be a
+    // valid, distinct identifier. PostgreSQL truncates names longer than 63
+    // bytes and folds unquoted names to lower case.
+    errors.extend(check_storage_names(schema));
+
     // Relations
     errors.extend(relations::check_relations(schema));
     errors.extend(relations::check_circular_dependencies(schema));
@@ -99,6 +104,71 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
     errors.extend(constraints::check_defaults(schema));
 
     TypeCheckResult { errors }
+}
+
+/// Reject entities whose table names collide or cannot be stored, and fields
+/// whose column names collide after case folding or cannot be stored.
+/// Exact duplicates are reported by the duplicate checks above, not here.
+fn check_storage_names(schema: &Schema) -> Vec<TypeCheckError> {
+    use crate::sql::naming::{entity_to_table, quote_ident};
+
+    let mut errors = Vec::new();
+    let mut tables: BTreeMap<String, &str> = BTreeMap::new();
+    for entity in &schema.entities {
+        let table = entity_to_table(&entity.name);
+        if quote_ident(&table).is_none() {
+            errors.push(TypeCheckError::InvalidTableName {
+                entity: entity.name.clone(),
+                len: table.len(),
+                table,
+            });
+            continue;
+        }
+        match tables.get(&table) {
+            Some(first) if *first != entity.name => {
+                errors.push(TypeCheckError::TableNameCollision {
+                    first: (*first).to_string(),
+                    second: entity.name.clone(),
+                    table,
+                });
+            }
+            Some(_) => {}
+            None => {
+                tables.insert(table, &entity.name);
+            }
+        }
+    }
+
+    for entity in &schema.entities {
+        let mut columns: BTreeMap<String, &str> = BTreeMap::new();
+        for field in entity.sorted_fields() {
+            if quote_ident(&field.name).is_none() {
+                errors.push(TypeCheckError::InvalidColumnName {
+                    entity: entity.name.clone(),
+                    field: field.name.clone(),
+                    len: field.name.len(),
+                });
+                continue;
+            }
+            let column = field.name.to_ascii_lowercase();
+            match columns.get(&column) {
+                Some(first) if *first != field.name => {
+                    errors.push(TypeCheckError::ColumnNameCollision {
+                        entity: entity.name.clone(),
+                        first: (*first).to_string(),
+                        second: field.name.clone(),
+                        column,
+                    });
+                }
+                Some(_) => {}
+                None => {
+                    columns.insert(column, &field.name);
+                }
+            }
+        }
+    }
+
+    errors
 }
 
 #[cfg(test)]
@@ -560,7 +630,7 @@ mod tests {
         let schema = crate::parse_schema(src).unwrap();
         let migration = crate::generate_migration(&schema).unwrap();
         assert!(
-            migration.sql.contains("FOREIGN KEY (parent_id) REFERENCES categorys(id)"),
+            migration.sql.contains("FOREIGN KEY (parent_id) REFERENCES categories(id)"),
             "{}", migration.sql
         );
     }
@@ -586,5 +656,81 @@ mod tests {
             "entity U {\n    id: uuid primary default uuid(),\n    t: uuid default uuid_v4(),\n    s: string default \"x\",\n    i: int default -3,\n    d: decimal default 0.5,\n    f: float default 1,\n    b: bool default true,\n    c: timestamp default now(),\n}\n",
         );
         assert!(errors.is_empty(), "{:?}", errors);
+    }
+
+    #[test]
+    fn test_entities_whose_tables_collide_are_rejected() {
+        // Case folding: User and USER would both create `users`.
+        let errors = check_source(
+            "entity User {\n    id: uuid primary,\n}\nentity USER {\n    id: uuid primary,\n}\n",
+        );
+        let message = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
+        assert!(
+            errors.iter().any(|e| matches!(e, TypeCheckError::TableNameCollision { table, .. } if table == "users")),
+            "{}",
+            message
+        );
+        assert!(message.contains("'User' and 'USER' both map to table 'users'"), "{}", message);
+
+        // Pluralisation: Bus -> buses, Buses -> buses.
+        let errors = check_source(
+            "entity Bus {\n    id: uuid primary,\n}\nentity Buses {\n    id: uuid primary,\n}\n",
+        );
+        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::TableNameCollision { .. })), "{:?}", errors);
+    }
+
+    #[test]
+    fn test_exact_duplicate_entity_is_not_reported_as_collision() {
+        let errors = check_source(
+            "entity User {\n    id: uuid primary,\n}\nentity User {\n    id: uuid primary,\n}\n",
+        );
+        assert!(!errors.iter().any(|e| matches!(e, TypeCheckError::TableNameCollision { .. })), "{:?}", errors);
+    }
+
+    #[test]
+    fn test_table_name_longer_than_63_bytes_is_rejected() {
+        // 62 letters + "s" = 63 bytes: accepted.
+        let ok = format!("entity {} {{\n    id: uuid primary,\n}}\n", "A".to_string() + &"b".repeat(61));
+        assert!(check_source(&ok).is_empty(), "{:?}", check_source(&ok));
+        // 63 letters + "s" = 64 bytes: PostgreSQL would truncate it.
+        let long = format!("entity {} {{\n    id: uuid primary,\n}}\n", "A".to_string() + &"b".repeat(62));
+        let errors = check_source(&long);
+        let message = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
+        assert!(
+            errors.iter().any(|e| matches!(e, TypeCheckError::InvalidTableName { len: 64, .. })),
+            "{}",
+            message
+        );
+        assert!(message.contains("at most 63 bytes"), "{}", message);
+    }
+
+    #[test]
+    fn test_fields_whose_columns_collide_or_are_too_long_are_rejected() {
+        let errors = check_source(
+            "entity User {\n    id: uuid primary,\n    email: string,\n    Email: string,\n}\n",
+        );
+        assert!(
+            errors.iter().any(|e| matches!(e, TypeCheckError::ColumnNameCollision { column, .. } if column == "email")),
+            "{:?}",
+            errors
+        );
+
+        let long = format!("entity User {{\n    id: uuid primary,\n    {}: string,\n}}\n", "f".repeat(64));
+        let errors = check_source(&long);
+        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::InvalidColumnName { len: 64, .. })), "{:?}", errors);
+    }
+
+    #[test]
+    fn test_irregular_and_y_plurals_are_used_in_migrations() {
+        let schema = crate::parse_schema(
+            "entity Person {\n    id: uuid primary,\n    addresses: [Address] via person_id,\n}\nentity Address {\n    id: uuid primary,\n    person_id: uuid,\n    person: Person,\n}\nentity Category {\n    id: uuid primary,\n}\n",
+        )
+        .unwrap();
+        assert!(type_check(&schema).is_valid(), "{}", type_check(&schema).error_report());
+        let sql = crate::generate_migration(&schema).unwrap().sql;
+        for table in ["people", "addresses", "categories"] {
+            assert!(sql.contains(&format!("CREATE TABLE IF NOT EXISTS {} (", table)), "{}", sql);
+        }
+        assert!(sql.contains("REFERENCES people(id)"), "{}", sql);
     }
 }

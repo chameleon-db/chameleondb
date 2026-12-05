@@ -540,7 +540,10 @@ func buildInsertSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		values = append(values, params.add(mutation.Set[key]))
 	}
 
-	table := pluralize(toSnakeCase(entity.Name))
+	table, err := playgroundTableName(entity)
+	if err != nil {
+		return "", nil, err
+	}
 	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s);", table, strings.Join(columns, ", "), strings.Join(values, ", ")), params, nil
 }
 
@@ -565,7 +568,10 @@ func buildUpdateSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		return "", nil, err
 	}
 
-	table := pluralize(toSnakeCase(entity.Name))
+	table, err := playgroundTableName(entity)
+	if err != nil {
+		return "", nil, err
+	}
 	sql := fmt.Sprintf("UPDATE %s SET %s", table, strings.Join(setClauses, ", "))
 	if len(whereClauses) > 0 {
 		sql += " WHERE " + strings.Join(whereClauses, " AND ")
@@ -581,7 +587,10 @@ func buildDeleteSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		return "", nil, err
 	}
 
-	table := pluralize(toSnakeCase(entity.Name))
+	table, err := playgroundTableName(entity)
+	if err != nil {
+		return "", nil, err
+	}
 	sql := fmt.Sprintf("DELETE FROM %s", table)
 	if len(whereClauses) > 0 {
 		sql += " WHERE " + strings.Join(whereClauses, " AND ")
@@ -694,9 +703,16 @@ func toSnakeCase(input string) string {
 	return strings.ToLower(b.String())
 }
 
-func pluralize(name string) string {
-	if strings.HasSuffix(name, "s") {
-		return name
+// playgroundTableName returns the table name of an entity under the one
+// naming rule, implemented in the Rust core (ffi.EntityToTable, E1-17), and
+// checks that it is a valid identifier.
+func playgroundTableName(entity *engine.Entity) (string, error) {
+	table, err := ffi.EntityToTable(entity.Name)
+	if err != nil {
+		return "", fmt.Errorf("invalid table name for entity %s: %w", entity.Name, err)
 	}
-	return name + "s"
+	if _, err := engine.QuoteIdent(table); err != nil {
+		return "", fmt.Errorf("invalid table name for entity %s", entity.Name)
+	}
+	return table, nil
 }

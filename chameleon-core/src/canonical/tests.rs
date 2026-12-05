@@ -313,11 +313,37 @@ fn backend_annotation_on_ast_is_listed() {
 
 // ─── Errors ───
 
+/// The builder's own checks, on an AST that did not go through the type
+/// checker. Since E1-17 the type checker rejects these schemas first (see
+/// `type_checker_rejects_storage_name_problems_first`).
+fn canonicalize_unchecked(source: &str) -> Result<CanonicalSchema, CanonicalError> {
+    canonicalize(&crate::parser::parse_schema(source).expect("schema should parse"))
+}
+
+#[test]
+fn type_checker_rejects_storage_name_problems_first() {
+    let long_field = format!(
+        "entity A {{ id: uuid primary, {}: string, }}",
+        "a".repeat(64)
+    );
+    let long_entity = format!("entity E{} {{ id: uuid primary, }}", "a".repeat(62));
+    for src in [
+        "entity User { id: uuid primary, }\nentity USER { id: uuid primary, }",
+        "entity A { id: uuid primary, Name: string, name: string, }",
+        long_field.as_str(),
+        long_entity.as_str(),
+    ] {
+        let err = canonicalize_source(src).unwrap_err();
+        assert!(matches!(err, CanonicalError::TypeCheck(_)), "{:?}", err);
+    }
+}
+
 #[test]
 fn entities_that_share_a_table_are_rejected() {
-    let err =
-        canonicalize_source("entity User { id: uuid primary, }\nentity USER { id: uuid primary, }")
-            .unwrap_err();
+    let err = canonicalize_unchecked(
+        "entity User { id: uuid primary, }\nentity USER { id: uuid primary, }",
+    )
+    .unwrap_err();
     assert_eq!(
         err,
         CanonicalError::NameCollision {
@@ -331,7 +357,7 @@ fn entities_that_share_a_table_are_rejected() {
 
 #[test]
 fn fields_that_share_a_column_are_rejected() {
-    let err = canonicalize_source("entity A { id: uuid primary, Name: string, name: string, }")
+    let err = canonicalize_unchecked("entity A { id: uuid primary, Name: string, name: string, }")
         .unwrap_err();
     assert!(
         matches!(err, CanonicalError::NameCollision { .. }),
@@ -348,7 +374,7 @@ fn fields_that_share_a_column_are_rejected() {
 fn names_the_database_would_truncate_are_rejected() {
     let long = "a".repeat(64);
     let src = format!("entity A {{ id: uuid primary, {}: string, }}", long);
-    let err = canonicalize_source(&src).unwrap_err();
+    let err = canonicalize_unchecked(&src).unwrap_err();
     assert!(
         matches!(err, CanonicalError::InvalidStorageName { .. }),
         "{:?}",
@@ -358,7 +384,7 @@ fn names_the_database_would_truncate_are_rejected() {
     // 63 characters plus the plural "s".
     let entity = format!("E{}", "a".repeat(62));
     let err =
-        canonicalize_source(&format!("entity {} {{ id: uuid primary, }}", entity)).unwrap_err();
+        canonicalize_unchecked(&format!("entity {} {{ id: uuid primary, }}", entity)).unwrap_err();
     assert!(
         matches!(err, CanonicalError::InvalidStorageName { .. }),
         "{:?}",

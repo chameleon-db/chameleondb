@@ -145,3 +145,25 @@ The same schema gives the same output, byte for byte, on every run. Where the or
 - Errors and listings: by entity order, then alphabetical.
 
 The tests in `chameleon-core/tests/determinism.rs` parse a schema 100 times and compare the output.
+
+## Table names
+
+Each entity is stored in one table whose name is derived from the entity name. `migrate`, queries, mutations and `introspect` use the same rule, implemented once in the Rust core (`chameleon-core/src/sql/naming.rs`); the Go runtime calls it through the FFI.
+
+1. **snake_case.** The name is split into words, lower-cased and joined with `_`. A run of capitals is an acronym; when a capital and a lower-case letter follow it, the split goes before that last capital. Digits stay with the word before them.
+2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept; otherwise `s` is appended.
+
+| Entity | Table |
+|---|---|
+| `User` | `users` |
+| `OrderItem` | `order_items` |
+| `Person`, `SalesPerson` | `people`, `sales_people` |
+| `Category`, `Key` | `categories`, `keys` |
+| `Address`, `Status`, `Box` | `addresses`, `statuses`, `boxes` (dictionary) |
+| `News`, `Campus` | `news`, `campus` (end in `s`, not in the dictionary) |
+| `HTTPServer`, `UUIDKey`, `UserID` | `http_servers`, `uuid_keys`, `user_ids` |
+| `Http2Server` | `http2_servers` |
+
+`check` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same column after case folding (`email` and `Email`), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
+
+There is no per-entity override of the table name yet. `introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
