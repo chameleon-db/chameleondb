@@ -1,6 +1,6 @@
 # ADR-0016: Semantic, backend-neutral DSL types
 
-- **Status:** Proposed. Decision 1 (`int` is 64-bit) is confirmed by the maintainer; the others are the recommended options and wait for confirmation.
+- **Status:** All decisions are confirmed by the maintainer (2026-12-05), including decisions 9 to 11, added after a review against the code.
 - **Date:** 2026-12-05
 - **Related:** [ADR-0002](0002-honest-claims-policy.md), [ADR-0005](0005-canonical-schema-digest.md), [ADR-0008](0008-schema-source-dsl-vs-sql-first.md), [ADR-0010](0010-backend-strategy-and-capability-declarations.md), backlog E1-17, E1-18, E1-19
 
@@ -61,11 +61,11 @@ Adopt **B for `int`, A for `timestamp`, A for the new types and A for defaults.*
 | `decimal` | Exact decimal, arbitrary precision, no declared scale | `NUMERIC` | `decimal` |
 | `float` | IEEE 754 binary64 | `DOUBLE PRECISION` | `float64` |
 | `bool` | true or false | `BOOLEAN` | `bool` |
-| `timestamp` | An instant on the UTC timeline. Zone is not stored; clients may display it in any zone. Precision is the backend's (PostgreSQL: microseconds) and is declared in its capability matrix. | `TIMESTAMPTZ` | `instant` |
+| `timestamp` | An instant on the UTC timeline. Zone is not stored; clients may display it in any zone. Precision is the backend's (PostgreSQL: microseconds; finer input is truncated by the Go driver and rounded by PostgreSQL for text input) and is declared in [docs/types.md](../types.md) until a capability matrix exists ([ADR-0010](0010-backend-strategy-and-capability-declarations.md)). | `TIMESTAMPTZ` | `instant` |
 | `date` | A calendar date, no time of day, no zone | `DATE` | `date` |
-| `json` | A JSON value. Key order, duplicate keys and insignificant whitespace are **not** preserved; two values equal as JSON are equal. | `JSONB` | `json` |
+| `json` | A JSON value. Key order, duplicate keys and insignificant whitespace are **not** preserved; two values equal as JSON are equal. On a nullable field, SQL NULL (Go `nil`) and the JSON value `null` are different values (decision 11). | `JSONB` | `json` |
 | `vector(n)` | Unchanged | `VECTOR(n)` | `vector(n)` |
-| `array<T>` | Unchanged | `T[]` | `array<T>` |
+| `[T]` | Unchanged: a list of `T`, for any `T` the DSL accepted before (nested lists included). Phase 1 adds `[date]` and `[json]` (`JSONB[]`, a list of separate JSON values, not a JSON array). | `T[]` | `array<T>` |
 
    `string` keeps `VARCHAR`: `TEXT` and unbounded `VARCHAR` behave the same in PostgreSQL, and changing it would alter nothing but the digest.
 3. **The canonical vocabulary is wider than the DSL.** It may name types that the DSL cannot declare (`int32`, `int16`, `local_datetime`, `time`, `bytes`), so that a catalog front-end (E2-02) can report a database column honestly instead of mapping it to the nearest DSL type. This answers the open question of the E1-12 handoff: `local_datetime` stays in the canonical vocabulary, and the DSL `timestamp` becomes `instant`.
@@ -80,13 +80,29 @@ Adopt **B for `int`, A for `timestamp`, A for the new types and A for defaults.*
 | `bool` | `true`, `false` |
 | `timestamp` | `now()` |
 | `date`, `json` | none in phase 1 |
-| `vector`, `array` | none (unchanged) |
+| `vector(n)`, `[T]` | none (unchanged) |
 
    `now()` means the current instant; it is not allowed on `date`.
 5. **Existing databases are not altered.** Existing tables keep `INTEGER` and `TIMESTAMP` columns. A schema that says `int` while the column is `INTEGER` is a difference between the declared contract and the database; ChameleonDB does not hide it, and until a catalog front-end and drift report exist (E2-02) the release notes give the manual `ALTER TABLE ... TYPE` statements, with the warning that rewriting a large table takes locks. For `timestamp`, the notes state the zone in which existing values were written is the user's to decide (`USING col AT TIME ZONE 'zone'`).
-6. **`introspect` reports what it cannot map.** `bigint` → `int`; `integer` and `smallint` → `int` **with a warning** that the DSL `int` is 64-bit; `timestamptz` → `timestamp`; `timestamp without time zone` → `timestamp` **with a warning** that the DSL has no zone-less type; `date` → `date`; `json` and `jsonb` → `json`. Any other type is listed as unmapped in the output (and in `--json`), not folded into a nearby type.
+6. **`introspect` reports what it cannot map.** It suggests a DSL type for each column and warns when the column does not meet the contract of that type:
+
+   | PostgreSQL (`information_schema.columns.data_type`) | Suggested DSL type | Warning |
+   |---|---|---|
+   | `bigint` | `int` | none |
+   | `integer`, `smallint` | `int` | the DSL `int` is 64-bit; the column is narrower |
+   | `timestamp with time zone` | `timestamp` | none |
+   | `timestamp without time zone` | `timestamp` | the DSL has no zone-less type; the column holds wall-clock readings |
+   | `date` | `date` | none (before this ADR it was suggested as `timestamp`) |
+   | `json`, `jsonb` | `json` | `json` only: the column keeps text and key order, the DSL `json` does not |
+   | `real` | `float` | the DSL `float` is binary64; the column is binary32 |
+   | `double precision`, `numeric`, `boolean`, `uuid`, `text`, `character varying`, `character` | `float`, `decimal`, `bool`, `uuid`, `string` | none |
+
+   Any other type (arrays, `time`, `bytea`, enums, domains, ...) is listed as **unmapped**, in the text output and in `--json`, not folded into a nearby type. `introspect` reads `data_type` only, so lengths and precision (`varchar(n)`, `numeric(p,s)`) are not seen and not reported in phase 1; the documentation says so.
 7. **Phase 2 is out of scope** and needs its own proposal: sizes and precision (`string(n)`, `decimal(p,s)`), a zone-less `local_datetime`, `time`, `bytes`, enums, smaller integers, identity or serial columns, generated columns, case-insensitive text. A type enters the DSL only with: a written contract, a mapping or a declared absence for each adapter, a default rule, a canonical name, an introspection rule and a test that round-trips values.
 8. **One breaking release.** The type changes and the table-name rule (E1-17) ship in the same release as the canonical digest (E1-13), with migration notes. The vault re-hash happens once, under the final meaning of the types. The stored snapshots of old versions are re-hashed as they are; the digest then says `int64` even for a version that was applied as `INTEGER`. The release notes say so.
+9. **Type names are contextual, not reserved.** A type keyword is a type only after the `:` of a field. In the name position of a field or a relation it is an ordinary name: `date: date`, `timestamp: timestamp`, `json: json`, `int: int` are valid. Before this ADR every type keyword was reserved everywhere (a field named `timestamp` or `int` failed to parse), so adding `date` and `json` as reserved words would have broken every schema with a field called `date` or `json`, and `introspect` produced an unparseable schema for such columns. Entity names and relation targets are unchanged. The modifiers (`primary`, `unique`, `nullable`, `default`), `entity` and `via` stay reserved; making them contextual is not needed by this ADR.
+10. **Values in the Go runtime.** The contracts above are engine-neutral; the Go data-access layer maps them as follows. `int`: Go integers, read back as `int64`. `timestamp`: `time.Time` in any location; the instant is preserved, the location of the value read back is not part of the contract. `date`: `time.Time`, of which only the year, month and day **in the value's own location** are used; read back as midnight UTC of that date. `json`: any value `encoding/json` can encode, or `json.RawMessage` for raw JSON; read back decoded (`map[string]any`, `[]any`, `string`, `float64`, `bool`). Values that arrive through JSON (CLI, playground) are numbers in binary64, so `int` values beyond ±2^53 lose precision on that path; the Go API with `int64` does not. Filters on these types beyond what the round-trip tests need are tracked in E1-21.
+11. **SQL NULL and JSON `null` are different.** On a nullable `json` field, Go `nil` writes SQL NULL and SQL NULL reads back as `nil`. The JSON value `null` is written only when passed explicitly as `json.RawMessage("null")` and reads back as the JSON value. A non-nullable `json` field rejects `nil` like any other type and accepts the JSON value `null`.
 
 ## Assumptions
 
@@ -106,12 +122,17 @@ Adopt **B for `int`, A for `timestamp`, A for the new types and A for defaults.*
 - Negative: `INTEGER` columns that are foreign keys to a `BIGINT` primary key (or the reverse) work, but join performance and index size differ; the notes mention it.
 - Negative: `timestamp` without a zone cannot be declared until phase 2.
 - Negative: the mutation and query layers must accept `time.Time` for `timestamp` and `date`, and a JSON value for `json`; that includes the filter gaps of E1-21.
+- Positive: type keywords stop being reserved names (decision 9), so fields called `date`, `timestamp` or `json` parse, and `introspect` output for such columns becomes valid.
+- Negative: `[json]` maps to `JSONB[]`, which is rarely what a user wants (a JSON array is a single `json` value). It is allowed for completeness and documented.
 - Neutral: `vector` still depends on an extension that the generator does not create (separate issue).
 
 ## Validation (what E1-18 must show)
 
-- A table of every type with its contract and PostgreSQL mapping appears in the docs and matches the generator (a test compares them).
+- A table of every type with its contract and PostgreSQL mapping appears in [docs/types.md](../types.md) and matches the generator (a test compares them).
 - A schema using each new type is migrated on PostgreSQL 16 and values round-trip through insert and read: the extreme `int` values (`-2^63`, `2^63-1`), a `timestamp` written with two different session zones that reads back as the same instant, a `date`, a `json` value with reordered keys.
-- `introspect` reports each warning in decision 6, and an unmapped type.
+- `introspect` reports each warning in decision 6, and an unmapped type, in the text output and in `--json`.
+- Parser tests: each type keyword is accepted as a field name and as a relation name (decision 9), and a relation to an entity is not confused with a type.
+- `[date]` and `[json]` round-trip; a nullable `json` field stores SQL NULL for `nil` and the JSON value `null` for `json.RawMessage("null")`, and the two read back differently (decision 11).
+- A `timestamp` value with nanoseconds reads back at microsecond precision, as documented (truncated on the Go path, rounded for text input).
 - The canonical vocabulary maps `int` → `int64` and `timestamp` → `instant`; golden digests under `chm1` are regenerated on purpose and reviewed.
 - The release notes show the `ALTER TABLE` statements of decision 5, tested on a table created by v1.3.3.

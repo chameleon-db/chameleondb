@@ -226,7 +226,7 @@ func (c *Connector) Query(ctx context.Context, sql string) ([]map[string]interfa
 	columns := rows.FieldDescriptions()
 
 	for rows.Next() {
-		values, err := rows.Values()
+		values, err := RowValues(rows)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}

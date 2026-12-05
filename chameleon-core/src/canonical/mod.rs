@@ -14,7 +14,7 @@
 mod diff;
 mod from_ast;
 mod model;
-mod vocabulary;
+pub(crate) mod vocabulary;
 
 use std::fmt;
 

@@ -22,7 +22,7 @@
       },
       {
         "Name": "age",
-        "Type": "integer",
+        "Type": "bigint",
         "Nullable": true,
         "PrimaryKey": false,
         "Unique": false,
@@ -40,7 +40,7 @@
       },
       {
         "Name": "created_at",
-        "Type": "timestamp without time zone",
+        "Type": "timestamp with time zone",
         "Nullable": false,
         "PrimaryKey": false,
         "Unique": false,
@@ -94,7 +94,7 @@
       },
       {
         "Name": "visits",
-        "Type": "integer",
+        "Type": "bigint",
         "Nullable": false,
         "PrimaryKey": false,
         "Unique": false,
@@ -167,7 +167,7 @@
       },
       {
         "Name": "stars",
-        "Type": "integer",
+        "Type": "bigint",
         "Nullable": false,
         "PrimaryKey": false,
         "Unique": false,

@@ -9,7 +9,7 @@
   "errors": [
     {
       "code": "schema_invalid",
-      "message": "Unexpected token: Token(36, \"{\"), expected one of: r#\"[a-zA-Z_][a-zA-Z0-9_]*\"#",
+      "message": "Unexpected token: Token(38, \"{\"), expected one of: r#\"[a-zA-Z_][a-zA-Z0-9_]*\"#",
       "hint": "Entity definitions must have an opening brace.\nExample: entity User {",
       "file": "bad.cham",
       "line": 1,

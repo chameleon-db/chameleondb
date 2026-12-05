@@ -1,9 +1,14 @@
 //! The one place where DSL names, types and defaults become canonical values.
 //!
-//! The type vocabulary is provisional: E1-19 may change what `int` and
-//! `timestamp` mean. Canonical types name the *meaning* (`int32`,
-//! `local_datetime`), not the DSL keyword, so such a change alters the digest
-//! of affected schemas, as it should, and only this file needs editing.
+//! Canonical types name the *meaning* of a DSL type (ADR-0016), not its
+//! keyword: `int` is `int64`, `timestamp` is `instant`. If a DSL type ever
+//! changes meaning, only this file changes, and so do the digests of the
+//! schemas that use it.
+//!
+//! The canonical vocabulary is wider than the DSL (ADR-0016, decision 3):
+//! `int32`, `int16`, `local_datetime`, `time` and `bytes` are reserved for a
+//! catalog front-end that reports database columns the DSL cannot declare.
+//! See [`CATALOG_ONLY_TYPES`].
 
 use crate::ast::{DefaultValue, FieldType};
 use crate::sql::naming::{entity_to_table, quote_ident};
@@ -36,19 +41,30 @@ pub fn canonical_type(field_type: &FieldType) -> String {
         FieldType::UUID => "uuid".to_string(),
         // Unbounded text (VARCHAR without length).
         FieldType::String => "string".to_string(),
-        // 32-bit today (INTEGER). E1-19 may move `int` to 64-bit.
-        FieldType::Int => "int32".to_string(),
+        // Signed 64-bit integer (ADR-0016).
+        FieldType::Int => "int64".to_string(),
         // Arbitrary precision, no declared scale (NUMERIC).
         FieldType::Decimal => "decimal".to_string(),
         FieldType::Bool => "bool".to_string(),
-        // Date and time without a zone (TIMESTAMP WITHOUT TIME ZONE).
-        FieldType::Timestamp => "local_datetime".to_string(),
+        // An instant on the UTC timeline (ADR-0016).
+        FieldType::Timestamp => "instant".to_string(),
+        // A calendar date, no time of day, no zone.
+        FieldType::Date => "date".to_string(),
+        // A JSON value, compared as JSON.
+        FieldType::Json => "json".to_string(),
         // IEEE 754 double (DOUBLE PRECISION).
         FieldType::Float => "float64".to_string(),
         FieldType::Vector(dim) => format!("vector({})", dim),
         FieldType::Array(inner) => format!("array<{}>", canonical_type(inner)),
     }
 }
+
+/// Canonical type names that no DSL type produces today. They describe
+/// database columns for a future catalog front-end (E2-02); a DSL type must
+/// never map to one of them without a new ADR. Only tests read it until the
+/// catalog front-end exists.
+#[allow(dead_code)]
+pub const CATALOG_ONLY_TYPES: &[&str] = &["int16", "int32", "local_datetime", "time", "bytes"];
 
 /// Canonical form of a default value.
 ///
@@ -88,8 +104,10 @@ mod tests {
 
     #[test]
     fn types_are_engine_neutral_and_explicit() {
-        assert_eq!(canonical_type(&FieldType::Int), "int32");
-        assert_eq!(canonical_type(&FieldType::Timestamp), "local_datetime");
+        assert_eq!(canonical_type(&FieldType::Int), "int64");
+        assert_eq!(canonical_type(&FieldType::Timestamp), "instant");
+        assert_eq!(canonical_type(&FieldType::Date), "date");
+        assert_eq!(canonical_type(&FieldType::Json), "json");
         assert_eq!(canonical_type(&FieldType::Float), "float64");
         assert_eq!(canonical_type(&FieldType::String), "string");
         assert_eq!(canonical_type(&FieldType::Decimal), "decimal");
@@ -100,8 +118,32 @@ mod tests {
             canonical_type(&FieldType::Array(Box::new(FieldType::Array(Box::new(
                 FieldType::Int
             ))))),
-            "array<array<int32>>"
+            "array<array<int64>>"
         );
+    }
+
+    #[test]
+    fn catalog_only_types_are_not_produced_by_the_dsl() {
+        let dsl = [
+            FieldType::UUID,
+            FieldType::String,
+            FieldType::Int,
+            FieldType::Decimal,
+            FieldType::Bool,
+            FieldType::Timestamp,
+            FieldType::Float,
+            FieldType::Date,
+            FieldType::Json,
+        ];
+        for t in dsl {
+            let name = canonical_type(&t);
+            assert!(
+                !CATALOG_ONLY_TYPES.contains(&name.as_str()),
+                "{:?} -> {}",
+                t,
+                name
+            );
+        }
     }
 
     #[test]

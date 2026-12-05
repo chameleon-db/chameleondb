@@ -23,10 +23,44 @@ var (
 )
 
 // introspectReport is the data of the --json envelope for introspect.
+// Warnings and Unmapped were added in v1.4.0 (ADR-0016); they are always
+// present, as empty arrays when there is nothing to report.
 type introspectReport struct {
-	Output     string `json:"output"`
-	Tables     int    `json:"tables"`
-	DurationMs int64  `json:"duration_ms"`
+	Output     string                `json:"output"`
+	Tables     int                   `json:"tables"`
+	DurationMs int64                 `json:"duration_ms"`
+	Warnings   []introspect.TypeNote `json:"warnings"`
+	Unmapped   []introspect.TypeNote `json:"unmapped"`
+}
+
+// splitTypeNotes separates warnings from unmapped columns, keeping order.
+func splitTypeNotes(notes []introspect.TypeNote) (warnings, unmapped []introspect.TypeNote) {
+	warnings = []introspect.TypeNote{}
+	unmapped = []introspect.TypeNote{}
+	for _, n := range notes {
+		if n.Kind == introspect.NoteUnmapped {
+			unmapped = append(unmapped, n)
+		} else {
+			warnings = append(warnings, n)
+		}
+	}
+	return warnings, unmapped
+}
+
+// printTypeNotes lists the columns that need review in the text output.
+func printTypeNotes(warnings, unmapped []introspect.TypeNote) {
+	if len(unmapped) > 0 {
+		printWarning("%d column(s) have no ChameleonDB type and were written as string:", len(unmapped))
+		for _, n := range unmapped {
+			fmt.Printf("  %s.%s (%s)\n", n.Table, n.Column, n.SQLType)
+		}
+	}
+	if len(warnings) > 0 {
+		printWarning("%d column(s) do not meet the contract of the suggested type:", len(warnings))
+		for _, n := range warnings {
+			fmt.Printf("  %s.%s (%s -> %s): %s\n", n.Table, n.Column, n.SQLType, n.DSLType, n.Message)
+		}
+	}
 }
 
 var envVarNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -161,7 +195,7 @@ confirmation, it fails with usage_error (use --force or -o).`,
 
 		// Generate schema output.
 		printInfo("Generating schema...")
-		schema, err := introspect.GenerateChameleonSchema(tables)
+		schema, notes, err := introspect.GenerateChameleonSchemaReport(tables)
 		if err != nil {
 			_ = journalLogger.LogError("introspect", err, map[string]interface{}{"action": "generate_schema"})
 			return cliout.Errorf(cliout.CodeInternal, "schema generation failed: %w", err)
@@ -181,7 +215,15 @@ confirmation, it fails with usage_error (use --force or -o).`,
 		}, nil)
 
 		printSuccess(fmt.Sprintf("Schema written to %s", outputFile))
-		setResult(introspectReport{Output: outputFile, Tables: len(tables), DurationMs: durationMs})
+		warnings, unmapped := splitTypeNotes(notes)
+		printTypeNotes(warnings, unmapped)
+		setResult(introspectReport{
+			Output:     outputFile,
+			Tables:     len(tables),
+			DurationMs: durationMs,
+			Warnings:   warnings,
+			Unmapped:   unmapped,
+		})
 		printInfo("\nNext steps:")
 		fmt.Println("  1. Review schema and adjust relations manually")
 		fmt.Println("  2. Run: chameleon validate")

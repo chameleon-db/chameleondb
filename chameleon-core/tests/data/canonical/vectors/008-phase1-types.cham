@@ -1,0 +1,19 @@
+// Types added by ADR-0016 phase 1, and type keywords used as field and
+// relation names (decision 9).
+entity Event {
+    id: uuid primary,
+    date: date,
+    json: json nullable,
+    timestamp: timestamp default now(),
+    int: int default -9223372036854775808,
+    days: [date],
+    documents: [json] nullable,
+    venue_id: uuid,
+    venue: Venue,
+}
+
+entity Venue {
+    id: uuid primary,
+    string: string,
+    events: [Event] via venue_id,
+}

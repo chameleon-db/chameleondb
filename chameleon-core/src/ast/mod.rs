@@ -46,6 +46,8 @@ pub enum FieldType {
     Bool,
     Timestamp,
     Float,
+    Date,
+    Json,
     Vector(usize),
     Array(Box<FieldType>),
 }
