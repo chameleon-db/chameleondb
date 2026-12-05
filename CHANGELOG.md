@@ -8,6 +8,13 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Fixed
+- The Go connector (`engine.ConnectorConfig`, used by the data-access layer) ignored `sslmode` and every other query parameter of the connection URL, and always connected with `sslmode=disable`. A URL with `?sslmode=require` or `verify-full` was silently sent in plain text. `ParseConnectionString` now reads `sslmode` (validated) and keeps the other parameters (`sslrootcert`, `sslcert`, `sslkey`, `connect_timeout`, ...); `ConnectionString()` writes them back. The CLI (`migrate`, `introspect`) already passed the URL to the driver unchanged and is not affected.
+- `ConnectorConfig.ConnectionString()` did not quote its values, so a password with a space, a quote or a backslash produced a connection string that failed or connected with a different password. Values are quoted when needed.
+
+### Changed
+- Without `sslmode` in the URL, the Go connector now uses the driver default, `prefer` (TLS when the server offers it, certificate not verified, plain text otherwise), instead of `disable`. Add `?sslmode=disable` to keep the old behavior, and use `verify-full` with `sslrootcert` for a database reached over a network you do not control.
+
 ## [v1.3.3] - 2026-12-02
 
 A fix for editor integrations. No migration is needed.
