@@ -118,7 +118,7 @@ CREATE TABLE users (
     id UUID PRIMARY KEY,
     email VARCHAR UNIQUE NOT NULL,
     name VARCHAR NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE posts (
@@ -126,7 +126,7 @@ CREATE TABLE posts (
     title VARCHAR NOT NULL,
     content TEXT,
     published BOOLEAN NOT NULL DEFAULT false,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     author_id UUID REFERENCES users(id)
 );
 ─────────────────────────────────────────────────

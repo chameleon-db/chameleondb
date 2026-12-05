@@ -733,4 +733,46 @@ mod tests {
         }
         assert!(sql.contains("REFERENCES people(id)"), "{}", sql);
     }
+
+    // ADR-0016, decision 4: defaults matrix.
+    #[test]
+    fn test_date_and_json_accept_no_default() {
+        for ty in ["date", "json"] {
+            for default in ["now()", "uuid()", "\"2026-01-01\"", "\"{}\"", "1", "1.5", "true"] {
+                let src = format!("entity U {{\n    id: uuid primary,\n    v: {} default {},\n}}\n", ty, default);
+                let errors = check_source(&src);
+                assert_eq!(errors.len(), 1, "{} default {}: {:?}", ty, default, errors);
+                assert!(
+                    matches!(
+                        errors[0],
+                        TypeCheckError::InvalidDefaultValue { .. } | TypeCheckError::UnsupportedDefaultFunction { .. }
+                    ),
+                    "{} default {}: {:?}",
+                    ty,
+                    default,
+                    errors
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_now_is_only_allowed_on_timestamp() {
+        assert!(check_source("entity U {\n    id: uuid primary,\n    t: timestamp default now(),\n}\n").is_empty());
+        for ty in ["date", "int", "string", "json", "bool"] {
+            let src = format!("entity U {{\n    id: uuid primary,\n    v: {} default now(),\n}}\n", ty);
+            let message = check_source(&src).iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
+            assert!(message.contains("unsupported default function 'now()'"), "{}: {}", ty, message);
+        }
+        let errors = check_source("entity U {\n    id: uuid primary,\n    t: timestamp default \"2026-01-01\",\n}\n");
+        assert!(matches!(errors.as_slice(), [TypeCheckError::InvalidDefaultValue { .. }]), "{:?}", errors);
+    }
+
+    #[test]
+    fn test_phase1_types_without_defaults_are_valid() {
+        let errors = check_source(
+            "entity U {\n    id: uuid primary,\n    d: date,\n    j: json nullable,\n    ds: [date],\n    js: [json],\n    n: int default 9223372036854775807,\n}\n",
+        );
+        assert!(errors.is_empty(), "{:?}", errors);
+    }
 }

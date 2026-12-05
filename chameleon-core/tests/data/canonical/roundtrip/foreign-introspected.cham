@@ -4,9 +4,9 @@
 entity CanonForeignEvent {
     id: int primary,
     code: string unique,
-    small: int,
+    small: int, // WARNING: the column is 16-bit (smallint); the DSL int is 64-bit
     happened_at: timestamp,
-    day: timestamp unique nullable,
+    day: date unique nullable,
     amount: decimal nullable,
-    payload: string nullable, // WARNING: PostgreSQL type "jsonb" has no ChameleonDB equivalent; mapped to string, review it
+    payload: json nullable,
 }

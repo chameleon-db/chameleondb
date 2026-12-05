@@ -154,8 +154,8 @@ fn storage_section_matches_the_migration() {
     assert_eq!(
         cols,
         vec![
-            ("age", "int32", true),
-            ("created_at", "local_datetime", false),
+            ("age", "int64", true),
+            ("created_at", "instant", false),
             ("email", "string", false),
             ("id", "uuid", false),
             ("score", "float64", false),
@@ -568,7 +568,7 @@ entity Extra { id: uuid primary, }
             "orders.foreign_key(user_id): expected users(id), found absent",
             "orders.unique(user_id): expected absent, found present",
             "users.age.nullable: expected true, found false",
-            "users.age.type: expected int32, found float64",
+            "users.age.type: expected int64, found float64",
             "users.created_at: expected present, found absent",
             "users.id.default: expected function:uuid_v4, found no default",
             "users.nickname: expected absent, found present",

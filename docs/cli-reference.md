@@ -102,7 +102,7 @@ The exit code is the same with and without `--json`.
 | `status` | `schema` (`state`, `current_version`, `hash`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
 | `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`), `issues[]`, `schema_file` (`exists`, `matches_current`) |
 | `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `duration_ms` |
-| `introspect` | `output`, `tables`, `duration_ms` |
+| `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
@@ -145,6 +145,10 @@ The same schema gives the same output, byte for byte, on every run. Where the or
 - Errors and listings: by entity order, then alphabetical.
 
 The tests in `chameleon-core/tests/determinism.rs` parse a schema 100 times and compare the output.
+
+## Types
+
+The DSL types, their contracts, their PostgreSQL mapping, the allowed defaults and what `introspect` suggests for each PostgreSQL type are in [types.md](types.md).
 
 ## Table names
 

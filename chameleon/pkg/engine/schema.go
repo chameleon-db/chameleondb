@@ -43,6 +43,8 @@ var (
 	FieldTypeBool      = FieldType{Kind: "Bool"}
 	FieldTypeTimestamp = FieldType{Kind: "Timestamp"}
 	FieldTypeFloat     = FieldType{Kind: "Float"}
+	FieldTypeDate      = FieldType{Kind: "Date"}
+	FieldTypeJSON      = FieldType{Kind: "Json"}
 )
 
 // UnmarshalJSON deserializes FieldType from JSON

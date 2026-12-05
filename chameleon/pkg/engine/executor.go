@@ -186,7 +186,7 @@ func scanRows(rows pgx.Rows) ([]Row, error) {
 	columns := rows.FieldDescriptions()
 
 	for rows.Next() {
-		values, err := rows.Values()
+		values, err := RowValues(rows)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan row: %w", err)
 		}

@@ -3,7 +3,14 @@ use crate::ast::{
     Relation, RelationKind, Schema,
 };
 
+use lalrpop_util::ParseError;
+use crate::error::GrammarError;
+
 grammar;
+
+extern {
+    type Error = GrammarError;
+}
 
 // Whitespace y comentarios
 match {
@@ -45,7 +52,7 @@ EntityItem: EntityItem = {
 
 // Field definition
 Field: Field = {
-    <name:Ident> ":" <ft:FieldType> <mods:FieldModifier*> <backend:BackendAnnotation?> "," => {
+    <name:Name> ":" <ft:FieldType> <mods:FieldModifier*> <backend:BackendAnnotation?> "," => {
         let mut field = Field {
             name,
             field_type: ft,
@@ -84,6 +91,8 @@ FieldType: FieldType = {
     "bool" => FieldType::Bool,
     "timestamp" => FieldType::Timestamp,
     "float" => FieldType::Float,
+    "date" => FieldType::Date,
+    "json" => FieldType::Json,
     "vector" "(" <n:NumericLit> ")" => FieldType::Vector(n),
     "[" <inner:FieldType> "]" => FieldType::Array(Box::new(inner)),
 };
@@ -107,7 +116,7 @@ DefaultValue: DefaultValue = {
 
 // Relation definition
 Relation: Relation = {
-    <name:Ident> ":" "[" <target:Ident> "]" "via" <fk:Ident> "," => {
+    <name:Name> ":" "[" <target:Ident> "]" "via" <fk:Name> "," => {
         Relation {
             name,
             kind: RelationKind::HasMany,
@@ -117,7 +126,7 @@ Relation: Relation = {
         }
     },
     
-    <name:Ident> ":" <target:Ident> "," => {
+    <name:Name> ":" <target:Ident> "," => {
         Relation {
             name,
             kind: RelationKind::BelongsTo,
@@ -136,14 +145,47 @@ BackendAnnotation: BackendAnnotation = {
     "@ml" => BackendAnnotation::ML,
 };
 
+// Name of a field or relation, or the foreign key a relation names.
+// Type keywords are contextual (ADR-0016, decision 9): they are types only
+// after the ":" of a field, and ordinary names here. Entity names and
+// relation targets stay `Ident`, so `x: date,` is a field of type date and
+// `x: Date,` a relation to the entity `Date`.
+Name: String = {
+    <Ident>,
+    "uuid" => "uuid".to_string(),
+    "string" => "string".to_string(),
+    "int" => "int".to_string(),
+    "decimal" => "decimal".to_string(),
+    "bool" => "bool".to_string(),
+    "timestamp" => "timestamp".to_string(),
+    "float" => "float".to_string(),
+    "date" => "date".to_string(),
+    "json" => "json".to_string(),
+    "vector" => "vector".to_string(),
+};
+
 // Tokens básicos
 Ident: String = r"[a-zA-Z_][a-zA-Z0-9_]*" => <>.to_string();
-NumericLit: usize = r"[0-9]+" => <>.parse::<usize>().unwrap();
+// Literals are checked, never wrapped or unwrapped: a value outside the
+// range of its type is a parse error with the position of the literal.
+Digits: &'input str = r"[0-9]+";
+NumericLit: usize = <l:@L> <d:Digits> =>? d.parse::<usize>().map_err(|_| ParseError::User {
+    error: GrammarError { message: "Number out of range", location: l },
+});
 SignedIntLit: i64 = {
-    <n:NumericLit> => n as i64,
-    "-" <n:NumericLit> => -(n as i64),
+    <l:@L> <d:Digits> =>? d.parse::<i64>().map_err(|_| ParseError::User {
+        error: GrammarError { message: "Integer literal out of range: an int is a signed 64-bit integer", location: l },
+    }),
+    <l:@L> "-" <d:Digits> =>? format!("-{}", d).parse::<i64>().map_err(|_| ParseError::User {
+        error: GrammarError { message: "Integer literal out of range: an int is a signed 64-bit integer", location: l },
+    }),
 };
-SignedFloatLit: f64 = r"-?[0-9]+\.[0-9]+" => <>.parse::<f64>().unwrap();
+SignedFloatLit: f64 = <l:@L> <s:r"-?[0-9]+\.[0-9]+"> =>? match s.parse::<f64>() {
+    Ok(f) if f.is_finite() => Ok(f),
+    _ => Err(ParseError::User {
+        error: GrammarError { message: "Number literal out of range: it is not a finite 64-bit float", location: l },
+    }),
+};
 BoolLit: bool = {
     "true" => true,
     "false" => false,

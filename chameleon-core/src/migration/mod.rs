@@ -139,10 +139,10 @@ mod tests {
     fn test_type_map_basic() {
         assert_eq!(type_map::to_postgres_type(&FieldType::UUID), "UUID");
         assert_eq!(type_map::to_postgres_type(&FieldType::String), "VARCHAR");
-        assert_eq!(type_map::to_postgres_type(&FieldType::Int), "INTEGER");
+        assert_eq!(type_map::to_postgres_type(&FieldType::Int), "BIGINT");
         assert_eq!(type_map::to_postgres_type(&FieldType::Decimal), "NUMERIC");
         assert_eq!(type_map::to_postgres_type(&FieldType::Bool), "BOOLEAN");
-        assert_eq!(type_map::to_postgres_type(&FieldType::Timestamp), "TIMESTAMP");
+        assert_eq!(type_map::to_postgres_type(&FieldType::Timestamp), "TIMESTAMPTZ");
         assert_eq!(type_map::to_postgres_type(&FieldType::Float), "DOUBLE PRECISION");
     }
 
@@ -208,8 +208,8 @@ mod tests {
         let migration = generate_migration(&schema).unwrap();
 
         // age should NOT have NOT NULL
-        assert!(migration.sql.contains("age INTEGER"));
-        assert!(!migration.sql.contains("age INTEGER NOT NULL"));
+        assert!(migration.sql.contains("age BIGINT"));
+        assert!(!migration.sql.contains("age BIGINT NOT NULL"));
     }
 
     #[test]
@@ -324,7 +324,7 @@ mod tests {
         assert!(!migration.sql.contains("@cache"));
         assert!(!migration.sql.contains("@olap"));
         // But fields are still generated
-        assert!(migration.sql.contains("views INTEGER NOT NULL"));
+        assert!(migration.sql.contains("views BIGINT NOT NULL"));
         assert!(migration.sql.contains("sales NUMERIC NOT NULL"));
     }
 
@@ -386,9 +386,9 @@ mod tests {
         schema.add_entity(entity);
 
         let sql = generate_migration(&schema).unwrap().sql;
-        let id = sql.find("id INTEGER").unwrap();
-        let alpha = sql.find("alpha INTEGER").unwrap();
-        let zeta = sql.find("zeta INTEGER").unwrap();
+        let id = sql.find("id BIGINT").unwrap();
+        let alpha = sql.find("alpha BIGINT").unwrap();
+        let zeta = sql.find("zeta BIGINT").unwrap();
         assert!(id < alpha && alpha < zeta, "unexpected column order:\n{}", sql);
     }
 }

@@ -85,7 +85,7 @@ func (ib *InsertBuilder) Execute(ctx context.Context) (*engine.InsertResult, err
 		return nil, fmt.Errorf("INSERT executed but returned no rows (check required fields)")
 	}
 
-	values, err := rows.Values()
+	values, err := engine.RowValues(rows)
 	if err != nil {
 		return nil, fmt.Errorf("failed to scan result: %w", err)
 	}
@@ -161,9 +161,13 @@ func (ib *InsertBuilder) generateSQL() (string, []interface{}, error) {
 		if err != nil {
 			return "", nil, fmt.Errorf("invalid field name %q", field)
 		}
+		value, err := encodeFieldValue(ib.schema, ib.entity, field, ib.values[field])
+		if err != nil {
+			return "", nil, err
+		}
 		columns = append(columns, column)
 		placeholders = append(placeholders, fmt.Sprintf("$%d", i+1))
-		values = append(values, ib.values[field])
+		values = append(values, value)
 	}
 
 	sql := fmt.Sprintf(
@@ -262,7 +266,7 @@ func (ub *UpdateBuilder) Execute(ctx context.Context) (*engine.UpdateResult, err
 	columns := rows.FieldDescriptions()
 
 	for rows.Next() {
-		values, err := rows.Values()
+		values, err := engine.RowValues(rows)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan result: %w", err)
 		}
@@ -329,7 +333,11 @@ func (ub *UpdateBuilder) generateSQL() (string, []interface{}, error) {
 			return "", nil, fmt.Errorf("invalid field name %q", field)
 		}
 		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", column, paramIndex))
-		values = append(values, ub.updates[field])
+		value, err := encodeFieldValue(ub.schema, ub.entity, field, ub.updates[field])
+		if err != nil {
+			return "", nil, err
+		}
+		values = append(values, value)
 		paramIndex++
 	}
 
@@ -506,6 +514,20 @@ func (db *DeleteBuilder) parseFilters() map[string]interface{} {
 }
 
 // UTILITIES
+
+// encodeFieldValue converts a value written to a field into the driver
+// argument (engine.EncodeFieldValue: json and [json] encoding). Unknown
+// entities and fields pass the value through; validation reports them.
+func encodeFieldValue(schema *engine.Schema, entity, field string, value interface{}) (interface{}, error) {
+	if schema == nil {
+		return value, nil
+	}
+	ent := schema.GetEntity(entity)
+	if ent == nil {
+		return value, nil
+	}
+	return engine.EncodeFieldValue(ent.Fields[field], value)
+}
 
 // quotedTableName returns the quoted table name of an entity. The name is
 // derived by the Rust core (ffi.EntityToTable), the same function the

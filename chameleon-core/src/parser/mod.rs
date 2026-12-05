@@ -109,7 +109,11 @@ fn add_suggestions(mut detail: ParseErrorDetail) -> ParseErrorDetail {
         let token_lower = token_clean.to_lowercase();
         
         // Typos in 'entity'
-        if token_lower.contains("entiy") 
+        // The token prints as `Token(<id>, "<text>")`; compare the text.
+        let token_text = token_lower.rsplit(", ").next().unwrap_or(&token_lower).trim();
+        if token_text == "entity" {
+            // The keyword itself, spelled right: no typo to suggest.
+        } else if token_lower.contains("entiy") 
             || token_lower.contains("enity")
             || token_lower.contains("entit")
             || token_lower == "entiy" {
@@ -167,7 +171,7 @@ fn add_suggestions(mut detail: ParseErrorDetail) -> ParseErrorDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{BackendAnnotation, DefaultValue, FieldType};
+    use crate::ast::{BackendAnnotation, DefaultValue, FieldType, RelationKind};
     use pretty_assertions::assert_eq;
 
     #[test]
@@ -354,5 +358,116 @@ fn test_complex_multi_backend_schema() {
     // Verify types
     assert_eq!(product.fields.get("embedding").unwrap().field_type, FieldType::Vector(384));
     assert_eq!(product.fields.get("tags").unwrap().field_type, FieldType::Array(Box::new(FieldType::String)));
+}
+
+// ─── ADR-0016 phase 1 ───
+
+#[test]
+fn test_parse_date_and_json_types() {
+    let schema = parse_schema(
+        "entity E { id: uuid primary, d: date, j: json nullable, ds: [date], js: [json], }",
+    )
+    .unwrap();
+    let e = &schema.entities[0];
+    assert_eq!(e.fields["d"].field_type, FieldType::Date);
+    assert_eq!(e.fields["j"].field_type, FieldType::Json);
+    assert!(e.fields["j"].nullable);
+    assert_eq!(e.fields["ds"].field_type, FieldType::Array(Box::new(FieldType::Date)));
+    assert_eq!(e.fields["js"].field_type, FieldType::Array(Box::new(FieldType::Json)));
+}
+
+#[test]
+fn test_type_keywords_are_valid_field_names() {
+    // Decision 9: a type keyword is a type only after the ":" of a field.
+    for kw in [
+        "uuid", "string", "int", "decimal", "bool", "timestamp", "float", "date", "json", "vector",
+    ] {
+        let src = format!("entity E {{ id: uuid primary, {}: string, }}", kw);
+        let schema = parse_schema(&src).unwrap_or_else(|e| panic!("{}: {:?}", kw, e));
+        assert_eq!(schema.entities[0].fields[kw].field_type, FieldType::String, "{}", kw);
+    }
+    let schema = parse_schema("entity E { id: uuid primary, date: date, json: json, vector: vector(2), }").unwrap();
+    let e = &schema.entities[0];
+    assert_eq!(e.fields["date"].field_type, FieldType::Date);
+    assert_eq!(e.fields["json"].field_type, FieldType::Json);
+    assert_eq!(e.fields["vector"].field_type, FieldType::Vector(2));
+}
+
+#[test]
+fn test_type_keywords_are_valid_relation_names_and_foreign_keys() {
+    let schema = parse_schema(
+        "entity Owner { id: uuid primary, date: [Item] via json, }\n\
+         entity Item { id: uuid primary, json: uuid, timestamp: Owner, }",
+    )
+    .unwrap();
+    let owner = &schema.entities[0];
+    assert_eq!(owner.relations["date"].kind, RelationKind::HasMany);
+    assert_eq!(owner.relations["date"].foreign_key.as_deref(), Some("json"));
+    let item = &schema.entities[1];
+    assert_eq!(item.relations["timestamp"].kind, RelationKind::BelongsTo);
+    assert_eq!(item.relations["timestamp"].target_entity, "Owner");
+    assert!(crate::type_check(&schema).is_valid(), "{}", crate::type_check(&schema).error_report());
+}
+
+#[test]
+fn test_lowercase_type_after_colon_is_a_type_not_a_relation() {
+    // `x: date,` is a field of type date; `x: Date,` a relation to `Date`.
+    let schema = parse_schema("entity Date { id: uuid primary, }\nentity E { id: uuid primary, a: date, b: Date, }").unwrap();
+    let e = &schema.entities[1];
+    assert_eq!(e.fields["a"].field_type, FieldType::Date);
+    assert_eq!(e.relations["b"].target_entity, "Date");
+}
+
+#[test]
+fn test_int_literals_cover_the_64_bit_range() {
+    for (lit, value) in [
+        ("9223372036854775807", i64::MAX),
+        ("-9223372036854775808", i64::MIN),
+        ("0", 0),
+        ("-1", -1),
+    ] {
+        let src = format!("entity E {{ id: uuid primary, n: int default {}, }}", lit);
+        let schema = parse_schema(&src).unwrap();
+        assert_eq!(schema.entities[0].fields["n"].default, Some(DefaultValue::IntLiteral(value)), "{}", lit);
+    }
+}
+
+#[test]
+fn test_out_of_range_literals_are_parse_errors_not_panics() {
+    let cases = [
+        ("n: int default 9223372036854775808", "Integer literal out of range"),
+        ("n: int default -9223372036854775809", "Integer literal out of range"),
+        ("n: int default 99999999999999999999999999", "Integer literal out of range"),
+        ("n: vector(99999999999999999999999999)", "Number out of range"),
+    ];
+    for (field, message) in cases {
+        let src = format!("entity E {{\n    id: uuid primary,\n    {},\n}}", field);
+        let result = std::panic::catch_unwind(|| parse_schema(&src));
+        let err = result.unwrap_or_else(|_| panic!("parser panicked on {}", field)).unwrap_err();
+        match err {
+            ChameleonError::ParseError(detail) => {
+                assert!(detail.message.contains(message), "{}: {}", field, detail.message);
+                assert_eq!(detail.line, 3, "{}: {:?}", field, detail);
+            }
+            other => panic!("{}: expected a parse error, got {:?}", field, other),
+        }
+    }
+    let huge = format!("entity E {{ id: uuid primary, f: float default {}.0, }}", "9".repeat(400));
+    let err = parse_schema(&huge).unwrap_err();
+    assert!(err.to_string().contains("not a finite 64-bit float"), "{}", err);
+}
+
+#[test]
+fn test_expected_list_does_not_repeat_type_keywords_where_a_name_fits() {
+    let err = parse_schema("entity A {\n    id: uuid primary,\n\nentity B {\n    id: uuid primary,\n}\n").unwrap_err();
+    let ChameleonError::ParseError(detail) = err else { panic!("expected a parse error") };
+    assert!(detail.message.contains("expected one of: \"}\""), "{}", detail.message);
+    assert!(!detail.message.contains("\"timestamp\""), "{}", detail.message);
+    // `entity` is spelled right: no "Did you mean 'entity'?" hint.
+    assert_ne!(detail.suggestion.as_deref(), Some("Did you mean 'entity'?"));
+
+    // After ":" a type is expected, and the keywords are listed.
+    let err = parse_schema("entity A { id: , }").unwrap_err();
+    assert!(err.to_string().contains("\"timestamp\"") || format!("{:?}", err).contains("timestamp"), "{:?}", err);
 }
 }

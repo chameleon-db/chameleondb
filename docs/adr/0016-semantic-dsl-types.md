@@ -1,6 +1,6 @@
 # ADR-0016: Semantic, backend-neutral DSL types
 
-- **Status:** Proposed. All decisions are confirmed by the maintainer (2026-12-05), including decisions 9 to 11, added after a review against the code; the status changes to Accepted when the maintainer signs it off.
+- **Status:** All decisions are confirmed by the maintainer (2026-12-05), including decisions 9 to 11, added after a review against the code.
 - **Date:** 2026-12-05
 - **Related:** [ADR-0002](0002-honest-claims-policy.md), [ADR-0005](0005-canonical-schema-digest.md), [ADR-0008](0008-schema-source-dsl-vs-sql-first.md), [ADR-0010](0010-backend-strategy-and-capability-declarations.md), backlog E1-17, E1-18, E1-19
 
@@ -61,11 +61,11 @@ Adopt **B for `int`, A for `timestamp`, A for the new types and A for defaults.*
 | `decimal` | Exact decimal, arbitrary precision, no declared scale | `NUMERIC` | `decimal` |
 | `float` | IEEE 754 binary64 | `DOUBLE PRECISION` | `float64` |
 | `bool` | true or false | `BOOLEAN` | `bool` |
-| `timestamp` | An instant on the UTC timeline. Zone is not stored; clients may display it in any zone. Precision is the backend's (PostgreSQL: microseconds; finer input is rounded) and is declared in [docs/types.md](../types.md) until a capability matrix exists ([ADR-0010](0010-backend-strategy-and-capability-declarations.md)). | `TIMESTAMPTZ` | `instant` |
+| `timestamp` | An instant on the UTC timeline. Zone is not stored; clients may display it in any zone. Precision is the backend's (PostgreSQL: microseconds; finer input is truncated by the Go driver and rounded by PostgreSQL for text input) and is declared in [docs/types.md](../types.md) until a capability matrix exists ([ADR-0010](0010-backend-strategy-and-capability-declarations.md)). | `TIMESTAMPTZ` | `instant` |
 | `date` | A calendar date, no time of day, no zone | `DATE` | `date` |
 | `json` | A JSON value. Key order, duplicate keys and insignificant whitespace are **not** preserved; two values equal as JSON are equal. On a nullable field, SQL NULL (Go `nil`) and the JSON value `null` are different values (decision 11). | `JSONB` | `json` |
 | `vector(n)` | Unchanged | `VECTOR(n)` | `vector(n)` |
-| `[T]` | Unchanged: a one-dimensional list of `T`, where `T` is any type in this table except `vector(n)`. Phase 1 adds `[date]` and `[json]` (`JSONB[]`, a list of separate JSON values, not a JSON array). | `T[]` | `array<T>` |
+| `[T]` | Unchanged: a list of `T`, for any `T` the DSL accepted before (nested lists included). Phase 1 adds `[date]` and `[json]` (`JSONB[]`, a list of separate JSON values, not a JSON array). | `T[]` | `array<T>` |
 
    `string` keeps `VARCHAR`: `TEXT` and unbounded `VARCHAR` behave the same in PostgreSQL, and changing it would alter nothing but the digest.
 3. **The canonical vocabulary is wider than the DSL.** It may name types that the DSL cannot declare (`int32`, `int16`, `local_datetime`, `time`, `bytes`), so that a catalog front-end (E2-02) can report a database column honestly instead of mapping it to the nearest DSL type. This answers the open question of the E1-12 handoff: `local_datetime` stays in the canonical vocabulary, and the DSL `timestamp` becomes `instant`.
@@ -133,6 +133,6 @@ Adopt **B for `int`, A for `timestamp`, A for the new types and A for defaults.*
 - `introspect` reports each warning in decision 6, and an unmapped type, in the text output and in `--json`.
 - Parser tests: each type keyword is accepted as a field name and as a relation name (decision 9), and a relation to an entity is not confused with a type.
 - `[date]` and `[json]` round-trip; a nullable `json` field stores SQL NULL for `nil` and the JSON value `null` for `json.RawMessage("null")`, and the two read back differently (decision 11).
-- A `timestamp` value with nanoseconds reads back rounded to microseconds, as documented.
+- A `timestamp` value with nanoseconds reads back at microsecond precision, as documented (truncated on the Go path, rounded for text input).
 - The canonical vocabulary maps `int` → `int64` and `timestamp` → `instant`; golden digests under `chm1` are regenerated on purpose and reviewed.
 - The release notes show the `ALTER TABLE` statements of decision 5, tested on a table created by v1.3.3.

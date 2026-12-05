@@ -24,6 +24,12 @@ Planned as v1.4.0. It changes what some schemas create in the database; read the
 
   Names such as `User`, `OrderItem` or `TodoList` do not change.
 - `check` and `migrate` reject schemas in which two entities map to the same table (`User` and `USER`; `Bus` and `Buses`), two fields of one entity differ only in case (`email` and `Email`), or a table or column name is longer than 63 bytes. Such schemas created broken or truncated tables before.
+- **Types (E1-18, [ADR-0016](docs/adr/0016-semantic-dsl-types.md)).** DSL types are now contracts, listed with their PostgreSQL mapping in [docs/types.md](docs/types.md). Two types change meaning, so the same `.cham` creates different columns in **new** tables:
+  - `int` is a signed 64-bit integer: `BIGINT` (was `INTEGER`, 32-bit). Integer literals in defaults cover the 64-bit range.
+  - `timestamp` is an instant: `TIMESTAMPTZ` (was `TIMESTAMP` without time zone). The same instant written from sessions in different time zones now reads back as the same value.
+
+  `migrate` never alters an existing table: tables created before keep `INTEGER` and `TIMESTAMP` columns. See the migration notes below.
+- The canonical type names follow (`int` → `int64`, `timestamp` → `instant`). No digest is stored yet (E1-13), so nothing stored changes.
 - Go API: `mutation.SingularizeName` is removed; use `introspect` or the FFI binding `ffi.TableToEntity` (internal). The irregular-plural dictionary now lives in `chameleon-core/src/sql/naming.rs` only.
 
 ### Migration notes (table names)
@@ -37,15 +43,37 @@ Planned as v1.4.0. It changes what some schemas create in the database; read the
 3. If you do not rename: queries and mutations on those entities fail with "relation does not exist", and the next `migrate --apply` that includes a schema change creates new, empty tables with the new names next to the old ones (the generator uses `CREATE TABLE IF NOT EXISTS`).
 4. To keep an old table name without renaming the table, there is no per-entity override yet. The only way today is to rename the entity so that the rule gives the old name (for example `entity Persons` gives `persons`), which also changes the entity name in your queries and code. A `@table("...")` override is proposed as a follow-up.
 
+### Migration notes (types)
+Existing tables are not altered. To bring a column created by an earlier version to the new contracts, alter it yourself, in a maintenance window: changing a column type rewrites the table and holds an exclusive lock while it runs.
+
+```sql
+-- int: INTEGER -> BIGINT. Every 32-bit value fits.
+ALTER TABLE orders ALTER COLUMN quantity TYPE BIGINT;
+
+-- timestamp: TIMESTAMP -> TIMESTAMPTZ. The old column holds wall-clock readings
+-- without a zone; you decide in which zone they were written.
+ALTER TABLE orders ALTER COLUMN created_at TYPE TIMESTAMPTZ
+    USING created_at AT TIME ZONE 'UTC';   -- or 'America/Argentina/Buenos_Aires', ...
+```
+
+These statements are exercised by an integration test on a table created as v1.3.3 created it. Until you alter them, old `INTEGER` columns reject values beyond 32 bits, and old `TIMESTAMP` columns keep depending on the session time zone. An `INTEGER` foreign key that references a new `BIGINT` key (or the reverse) works, but compares across types; align them when you can. ChameleonDB does not yet report the difference between the schema and the database (a drift report is planned, E2-02).
+
+### Added
+- `date` (a calendar date, `DATE`) and `json` (a JSON value, `JSONB`) field types, and lists of them (`[date]`, `[json]`). They take no default. `json` does not keep key order, duplicate keys or whitespace. In the Go runtime, `date` takes a `time.Time` (its year, month and day in its own location) and reads back as midnight UTC; `json` takes any value `encoding/json` can encode, or `json.RawMessage`, and reads back decoded. On a nullable `json` field, `nil` is SQL NULL and `json.RawMessage("null")` is the JSON value `null`; the two read back differently. Details in [docs/types.md](docs/types.md).
+- Type keywords can be used as field and relation names (`date: date`, `timestamp: timestamp default now()`). Before, every type keyword was reserved, and a column called `timestamp` or `int` produced an `introspect` output that did not parse.
+- `introspect` reports the columns that need review (ADR-0016, decision 6): a warning for `integer`, `smallint`, `real`, `json` and `timestamp without time zone` columns (they do not meet the contract of the suggested type), and the list of unmapped types. The report is printed after the schema is written and is in `--json` as two new fields of `data`, `warnings` and `unmapped` (arrays of `{table, column, sql_type, dsl_type, kind, message}`). The envelope's `schema_version` stays 1.
+
 ### Changed
+- `introspect` suggests `date` for `date` columns (was `timestamp`) and `json` for `json` and `jsonb` columns (was `string` with a warning).
+- `now()` is accepted only on `timestamp`, as before; it is now documented as the current instant. `date` and `json` reject every default.
 - `migrate` without `--apply` (the default, `--check`, `--dry-run`) is now a pure preview. It no longer creates `.chameleon/vault/` and no longer saves `.chameleon/state/schema.merged.cham`; only the journal is written. The first `migrate --apply` creates the vault, in `readonly` mode, as before. Consequences: `status` reports "no vault" and `verify` exits 7 until the first apply; `introspect` is no longer blocked by a vault that only a preview created; `--set-mode standard` still works on the first successful apply. The messages that said "run `chameleon migrate`" to create the vault now say `chameleon migrate --apply`.
+- Without `sslmode` in the URL, the Go connector now uses the driver default, `prefer` (TLS when the server offers it, certificate not verified, plain text otherwise), instead of `disable`. Add `?sslmode=disable` to keep the old behavior, and use `verify-full` with `sslrootcert` for a database reached over a network you do not control.
 
 ### Fixed
+- An integer literal at the bottom of the 64-bit range (`default -9223372036854775808`) crashed the parser in debug builds, a literal just above it (`9223372036854775808`) was silently stored as a negative number, and a literal of more than 20 digits (also in `vector(n)`) crashed the parser, including through the FFI. Out-of-range literals are now parse errors with their line and column, and so is a decimal literal too large for a 64-bit float.
+- A schema with an unclosed entity followed by another `entity` got the hint "Did you mean 'entity'?". The hint is no longer given for the keyword itself.
 - The Go connector (`engine.ConnectorConfig`, used by the data-access layer) ignored `sslmode` and every other query parameter of the connection URL, and always connected with `sslmode=disable`. A URL with `?sslmode=require` or `verify-full` was silently sent in plain text. `ParseConnectionString` now reads `sslmode` (validated) and keeps the other parameters (`sslrootcert`, `sslcert`, `sslkey`, `connect_timeout`, ...); `ConnectionString()` writes them back. The CLI (`migrate`, `introspect`) already passed the URL to the driver unchanged and is not affected.
 - `ConnectorConfig.ConnectionString()` did not quote its values, so a password with a space, a quote or a backslash produced a connection string that failed or connected with a different password. Values are quoted when needed.
-
-### Changed
-- Without `sslmode` in the URL, the Go connector now uses the driver default, `prefer` (TLS when the server offers it, certificate not verified, plain text otherwise), instead of `disable`. Add `?sslmode=disable` to keep the old behavior, and use `verify-full` with `sslrootcert` for a database reached over a network you do not control.
 
 ## [v1.3.3] - 2026-12-02
 

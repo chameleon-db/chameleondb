@@ -2,6 +2,7 @@ package mutation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -704,5 +705,61 @@ func TestUpdateAndDeleteBuilders_NullAndLikeFilters(t *testing.T) {
 	}
 	if sql != `DELETE FROM "users" WHERE "age" IS NOT NULL` || len(values) != 0 {
 		t.Fatalf("unexpected DELETE SQL: %s %v", sql, values)
+	}
+}
+
+func jsonSchema() *engine.Schema {
+	return &engine.Schema{Entities: []*engine.Entity{{
+		Name: "Doc",
+		Fields: map[string]*engine.Field{
+			"id":   {Name: "id", Type: engine.FieldTypeUUID, PrimaryKey: true},
+			"body": {Name: "body", Type: engine.FieldTypeJSON, Nullable: true},
+		},
+	}}}
+}
+
+// json values are encoded by the Go layer (engine.EncodeFieldValue) before
+// they reach the driver, in inserts and in updates.
+func TestBuilders_EncodeJSONValues(t *testing.T) {
+	ib := NewInsertBuilder(jsonSchema(), mockConnector(), "Doc")
+	ib.Set("body", "hello")
+	_, args, err := ib.generateSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := args[0].(json.RawMessage); !ok || string(raw) != `"hello"` {
+		t.Fatalf("insert arg = %#v, want the JSON string \"hello\"", args[0])
+	}
+
+	ib = NewInsertBuilder(jsonSchema(), mockConnector(), "Doc")
+	ib.Set("body", json.RawMessage(`{"a":`))
+	if _, _, err := ib.generateSQL(); err == nil {
+		t.Fatal("insert with invalid raw JSON: want an error")
+	}
+
+	ub := NewUpdateBuilder(jsonSchema(), mockConnector(), "Doc")
+	ub.Filter("id", "eq", "00000000-0000-0000-0000-000000000001")
+	ub.Set("body", map[string]int{"a": 1})
+	_, args, err = ub.generateSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok := args[0].(json.RawMessage); !ok || string(raw) != `{"a":1}` {
+		t.Fatalf("update arg = %#v", args[0])
+	}
+
+	ub = NewUpdateBuilder(jsonSchema(), mockConnector(), "Doc")
+	ub.Filter("id", "eq", "00000000-0000-0000-0000-000000000001")
+	ub.Set("body", make(chan int))
+	if _, _, err := ub.generateSQL(); err == nil {
+		t.Fatal("update with an unencodable value: want an error")
+	}
+
+	// Unknown entity or nil schema: values pass through.
+	if v, err := encodeFieldValue(nil, "Doc", "body", "x"); err != nil || v != "x" {
+		t.Fatalf("nil schema: %#v, %v", v, err)
+	}
+	if v, err := encodeFieldValue(jsonSchema(), "Nope", "body", "x"); err != nil || v != "x" {
+		t.Fatalf("unknown entity: %#v, %v", v, err)
 	}
 }

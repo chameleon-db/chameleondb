@@ -82,8 +82,42 @@ impl fmt::Display for ChameleonError {
 impl std::error::Error for ChameleonError {}
 
 /// Convert from LALRPOP parse errors
-impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, &str>> for ChameleonError {
-    fn from(err: lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token, &str>) -> Self {
+/// The identifier terminal as lalrpop names it in "expected" lists.
+const IDENT_TERMINAL: &str = r##"r#"[a-zA-Z_][a-zA-Z0-9_]*"#"##;
+
+/// Type keywords that the grammar also accepts as names (ADR-0016,
+/// decision 9).
+const CONTEXTUAL_KEYWORDS: &[&str] = &[
+    "\"bool\"", "\"date\"", "\"decimal\"", "\"float\"", "\"int\"", "\"json\"",
+    "\"string\"", "\"timestamp\"", "\"uuid\"", "\"vector\"",
+];
+
+/// Where a name is expected, the type keywords are names too; listing them
+/// next to the identifier pattern adds nothing, so they are dropped. Where a
+/// type may follow (after ":" or "["), "[" is expected as well, and the
+/// keywords are kept because there they are types.
+fn without_redundant_keywords(expected: Vec<String>) -> Vec<String> {
+    let name_position = expected.iter().any(|e| e == IDENT_TERMINAL)
+        && !expected.iter().any(|e| e == "\"[\"");
+    if !name_position {
+        return expected;
+    }
+    expected
+        .into_iter()
+        .filter(|e| !CONTEXTUAL_KEYWORDS.contains(&e.as_str()))
+        .collect()
+}
+
+/// An error raised by a grammar action (for example a literal out of range),
+/// with the byte offset where the offending token starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrammarError {
+    pub message: &'static str,
+    pub location: usize,
+}
+
+impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, GrammarError>> for ChameleonError {
+    fn from(err: lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token, GrammarError>) -> Self {
         use lalrpop_util::ParseError;
         
         match err {
@@ -97,6 +131,7 @@ impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, &str>>
                 )
             }
             ParseError::UnrecognizedEof { location, expected } => {
+                let expected = without_redundant_keywords(expected);
                 let message = if expected.is_empty() {
                     "Unexpected end of file".to_string()
                 } else {
@@ -108,6 +143,7 @@ impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, &str>>
                 )
             }
             ParseError::UnrecognizedToken { token, expected } => {
+                let expected = without_redundant_keywords(expected);
                 let (start, tok, _end) = token;
                 let token_str = format!("{:?}", tok);
                 
@@ -133,12 +169,11 @@ impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, &str>>
                     )
                 )
             }
-            ParseError::User { error } => {
-                ChameleonError::InternalError {
-                    message: error.to_string(),
-                }
-
-            }
+            ParseError::User { error } => ChameleonError::ParseError(ParseErrorDetail::new(
+                error.message.to_string(),
+                1,
+                error.location + 1,
+            )),
         }
     }
 }
