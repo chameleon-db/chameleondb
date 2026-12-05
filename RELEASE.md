@@ -1,6 +1,6 @@
 # ChameleonDB releases
 
-**Current release: [v1.3.3-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.3.3-alpha)** (2026-12-02)
+**Current release: [v1.4.0-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.4.0-alpha)** (2026-12-05)
 
 This page is the overview of the current release: what it contains, what works, what does not, how to install it and what we are working on. The complete, version-by-version list of changes is the [CHANGELOG](CHANGELOG.md).
 
@@ -17,13 +17,23 @@ This page is the overview of the current release: what it contains, what works, 
 | **Security** | Report vulnerabilities privately, see [SECURITY.md](SECURITY.md) |
 | **Documentation** | [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 
-## In this release: v1.3.3-alpha
+## In this release: v1.4.0-alpha
 
-A fix for editor integrations. The rest of the CLI and the libraries are the same as in v1.3.2-alpha; no migration is needed.
+**This release is breaking for projects that already applied a schema. Read the migration notes in the [CHANGELOG](CHANGELOG.md) before upgrading.**
 
-`chameleon check --json` failed with `usage_error` (exit 2) since the global `--json` contract arrived in v1.3.0-alpha, so editor extensions that call it got no diagnostics. It works again and keeps its own format, `{"valid": ..., "errors": [...]}`, which is not the envelope of the other commands. With `--json` it exits 0 for an invalid schema too, because editors read the document. Details are in the [CHANGELOG](CHANGELOG.md).
+- **Table names** follow one rule, implemented once in the core and used by migrations, queries, mutations and `introspect`. Before, a mutation could target a table that the migration had not created. Some names change (`Person` → `people`, `Category` → `categories`, `Address` → `addresses`, `UUIDKey` → `uuid_keys`). Tables created earlier keep their names; rename them by hand or the new names will be created next to them.
+- **Types are contracts** ([ADR-0016](docs/adr/0016-semantic-dsl-types.md), [docs/types.md](docs/types.md)). `int` is 64-bit (`BIGINT`), `timestamp` is an instant (`TIMESTAMPTZ`), and `date` and `json` are new. New tables get the new columns; **existing tables are not altered**, and the CHANGELOG has the `ALTER TABLE` statements.
+- **Schema identity.** The vault identifies a version by a canonical digest (`chm1:sha256:...`) instead of the hash of the file, so comments, formatting and declaration order no longer create a new version. The first `migrate --apply` adds digests to the versions registered before; commit the changed `manifest.json` and `integrity.log`.
+- **String defaults** decode `\"`, `\\`, `\n`, `\r` and `\t`; any other backslash sequence is an error.
+- `migrate` without `--apply` (including `--dry-run`) writes nothing: it no longer creates the vault. `status` and `verify` report "no vault" until the first apply.
+- The Go connector honors `sslmode` and the other connection-string parameters, and the default is now `prefer`.
+- Fixes: out-of-range integer literals no longer crash the parser, parse errors report the right position, and the FFI turns internal panics into errors.
 
-## Previous release: v1.3.2-alpha
+## Previous release: v1.3.3-alpha
+
+A fix for editor integrations: `chameleon check --json` works again with its own editor format. No migration was needed. Details are in the [CHANGELOG](CHANGELOG.md).
+
+## Earlier: v1.3.2-alpha
 
 Licensing and contribution terms. The release archives contain `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES` (the licenses of the Go and Rust dependencies compiled into the binaries), and a dependency with a license outside a permissive allowlist fails the release and the pull request checks. Contributions are accepted under a [CLA](CLA.md); [ADR-0014](docs/adr/0014-open-core-boundary.md) records the open-core boundary, and the name and logo are covered by the [trademark policy](TRADEMARKS.md). Details are in the [CHANGELOG](CHANGELOG.md).
 
@@ -39,10 +49,10 @@ A failed first `migrate --apply` (database unreachable, or migration rejected) c
 
 | Area | State | Notes |
 |---|---|---|
-| Schema language (`.cham`) | Working | Entities, fields, relations, defaults (`uuid()`, `now()`, literals), `unique`, `nullable`, `vector(N)` (needs the pgvector extension, see below), arrays |
+| Schema language (`.cham`) | Working | Entities, fields, relations, defaults (`uuid()`, `now()`, literals), `unique`, `nullable`, `date`, `json`, `vector(N)` (needs the pgvector extension, see below), arrays. Types are contracts, see [docs/types.md](docs/types.md) |
 | Type checker (`validate`, `check`) | Working | Rejects invalid primary keys, `vector(0)`, mismatched has-many keys and cycles between entities |
 | Migrations (`migrate`) | Partial | Create-only: `CREATE TABLE IF NOT EXISTS` in a deterministic order. Existing tables are left as they are. |
-| Schema Vault | Working | Versions with a SHA-256 hash of the schema source and the parent version, stored locally. Detects edits made outside the tool. |
+| Schema Vault | Working | Versions identified by a canonical schema digest, with the SHA-256 of each stored snapshot and the parent version, stored locally. Detects edits made outside the tool. |
 | Integrity modes | Working | `readonly`, `standard`, `privileged`, `emergency`. They guard against accidental changes through the CLI; they are not access control and do not set database permissions. The password is stored with Argon2id. |
 | JSON output and exit codes | Working | `--json` on `validate`, `status`, `verify`, `migrate`, `introspect`; stable exit codes. `check --json` has its own editor format. Other commands do not support `--json` yet. |
 | Journal | Working | Operation log with `journal last`, `migrations`, `errors`, `schema` and `search` |
@@ -55,16 +65,18 @@ A failed first `migrate --apply` (database unreachable, or migration rejected) c
 
 - The vault detects changes made to its files outside the tool, including an edit of `mode.json`. It does not stop someone who can edit the files and the integrity log together.
 - Integrity modes do not replace database permissions. A user with direct access to the database is not restricted by them.
-- The schema hash is computed over the source text, so formatting changes alter it. A canonical form is planned ([ADR-0005](docs/adr/0005-canonical-schema-digest.md)).
+- The schema digest identifies content (the canonical form of the schema, [ADR-0005](docs/adr/0005-canonical-schema-digest.md)). It is not a signature: anyone who can rewrite a snapshot can also recompute its digest and hash.
+- The digest is computed from the schema files only. Comparing a live database with a schema is not available yet (planned for H1a).
 
 ## Known limitations
 
 - **No schema diff.** `migrate` creates missing tables only. Changes to existing tables (new columns, type changes) must be applied by hand.
 - **No rollback and no backups.** The old `rollback_enabled`, `audit_logging`, `backup_on_migrate` and `backup_before_apply` settings are not implemented: `init` no longer writes them and a file that sets them gets a warning. `migrate --apply` says that no backup is created.
 - **No transactions** in the data-access layer; each mutation is its own statement.
-- **Types:** `int` maps to a 32-bit `INTEGER` and `timestamp` to `TIMESTAMP` without time zone. Both are planned to change; see the plan below.
-- **Table names** are derived differently by the migration generator and the mutation layer for some multi-word or irregular names. A fix that makes them identical is planned and will come with migration notes.
-- **Filters:** the `in` operator, `OR` and `time.Time` values are not supported. Pass dates as strings. A filter can follow one relation (`posts.published`); two or more fail with `UnsupportedPath`.
+- **Existing tables keep their old columns.** `migrate` never alters a table, so a table created before v1.4.0 keeps `INTEGER` and `TIMESTAMP` columns while the schema says `int` and `timestamp`. ChameleonDB does not report this difference yet; the CHANGELOG has the `ALTER TABLE` statements.
+- **Types:** no sizes or precision (`string(n)`, `decimal(p,s)`), no zone-less timestamp, no `time` or `bytes` yet (phase 2 of ADR-0016). `date` and `json` take no default.
+- **No per-entity table name.** The rule decides the name; to keep an old name you have to rename the entity or the table. An override is proposed for a later release.
+- **Filters:** the `in` operator and `OR` are not supported, and filters on `timestamp`, `date` and `json` columns pass the value as text. A mutation or query that writes or reads those columns converts `time.Time` and JSON values; a filter does not yet. A filter can follow one relation (`posts.published`); two or more fail with `UnsupportedPath`.
 - **`updated_at`:** ChameleonDB does not maintain it. Set it in your code when you update a row.
 - **Intel Macs and Windows on ARM** have no prebuilt binary. Build from source.
 - **Install script:** it does not install on Windows (download the archive by hand). It verifies the SHA-256 checksum of the archive, but the checksum comes from the same release page as the archive, so it detects corrupted downloads, not a compromised release. Release signing is not available yet.
@@ -122,7 +134,7 @@ You need Go 1.25.6 or newer, a stable Rust toolchain, a C compiler and `make`.
 
 ```bash
 chameleon version
-# ChameleonDB v1.3.2-alpha
+# ChameleonDB v1.4.0-alpha
 ```
 
 ## Try it
@@ -145,6 +157,7 @@ Use a test database. See the [documentation](https://docs.chameleondb.dev) for t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v1.3.3-alpha](CHANGELOG.md) | 2026-12-02 | `check --json` works again (editor format) |
 | [v1.3.2-alpha](CHANGELOG.md) | 2026-11-29 | Contributor License Agreement, open-core boundary (ADR-0014), trademark policy, license notices and third-party licenses in every release archive |
 | [v1.3.1-alpha](CHANGELOG.md) | 2026-11-29 | A failed first apply can be retried in `readonly` mode, `--set-mode` works after a dry run, example schemas checked in CI, CI fails on Go unit test failures |
 | [v1.3.0-alpha](CHANGELOG.md) | 2026-11-23 | `--json` output and stable exit codes, coding-agent rules in `CHAMELEON.md` and `init --agents`, deterministic generated output, install script fix for custom library directories |

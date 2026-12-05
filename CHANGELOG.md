@@ -8,7 +8,11 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
-Planned as v1.4.0. It changes what some schemas create in the database (table names, `int` and `timestamp` columns, string defaults with backslashes) and how the vault identifies a schema version (canonical digest); read the migration notes before upgrading a project that has already been applied.
+---
+
+## [v1.4.0] - 2026-12-05
+
+This release (v1.4.0-alpha) changes what some schemas create in the database (table names, `int` and `timestamp` columns, string defaults with backslashes) and how the vault identifies a schema version (canonical digest); read the migration notes before upgrading a project that has already been applied.
 
 ### Breaking
 - **Table names (E1-17).** Migrations, queries, mutations and `introspect` now derive table names with one rule, implemented once in the Rust core and called by Go through the FFI. Before, the Rust core (migrations, queries) and the Go runtime (mutations, introspection) used different rules, so a mutation could target a table the migration had not created. The rule is described in [docs/cli-reference.md](docs/cli-reference.md#table-names). Tables created by earlier versions keep their names; the generator never renames a table. Entity names whose table changes, compared with what `migrate` created before:

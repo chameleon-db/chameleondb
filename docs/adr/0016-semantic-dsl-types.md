@@ -1,6 +1,6 @@
 # ADR-0016: Semantic, backend-neutral DSL types
 
-- **Status:** All decisions are confirmed by the maintainer (2026-12-05), including decisions 9 to 11, added after a review against the code.
+- **Status:** Accepted (2026-12-05). All decisions are confirmed by the maintainer, including decisions 9 to 11, added after a review against the code.
 - **Date:** 2026-12-05
 - **Related:** [ADR-0002](0002-honest-claims-policy.md), [ADR-0005](0005-canonical-schema-digest.md), [ADR-0008](0008-schema-source-dsl-vs-sql-first.md), [ADR-0010](0010-backend-strategy-and-capability-declarations.md), backlog E1-17, E1-18, E1-19
 
