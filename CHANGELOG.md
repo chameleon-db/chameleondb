@@ -8,6 +8,9 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Changed
+- `migrate` without `--apply` (the default, `--check`, `--dry-run`) is now a pure preview. It no longer creates `.chameleon/vault/` and no longer saves `.chameleon/state/schema.merged.cham`; only the journal is written. The first `migrate --apply` creates the vault, in `readonly` mode, as before. Consequences: `status` reports "no vault" and `verify` exits 7 until the first apply; `introspect` is no longer blocked by a vault that only a preview created; `--set-mode standard` still works on the first successful apply. The messages that said "run `chameleon migrate`" to create the vault now say `chameleon migrate --apply`.
+
 ### Fixed
 - The Go connector (`engine.ConnectorConfig`, used by the data-access layer) ignored `sslmode` and every other query parameter of the connection URL, and always connected with `sslmode=disable`. A URL with `?sslmode=require` or `verify-full` was silently sent in plain text. `ParseConnectionString` now reads `sslmode` (validated) and keeps the other parameters (`sslrootcert`, `sslcert`, `sslkey`, `connect_timeout`, ...); `ConnectionString()` writes them back. The CLI (`migrate`, `introspect`) already passed the URL to the driver unchanged and is not affected.
 - `ConnectorConfig.ConnectionString()` did not quote its values, so a password with a space, a quote or a backslash produced a connection string that failed or connected with a different password. Values are quoted when needed.

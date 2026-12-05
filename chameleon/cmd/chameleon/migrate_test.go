@@ -341,9 +341,24 @@ func TestMigratePendingRegisteredVersionDryRun(t *testing.T) {
 	if err := migrateCmd.RunE(nil, nil); err != nil {
 		t.Fatalf("initial migrate dry run: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(".chameleon", "vault")); !os.IsNotExist(err) {
+		t.Fatalf("a dry run must not create the vault (stat error: %v)", err)
+	}
 
+	// A version registered by an earlier apply that did not reach the database.
 	v := vault.NewVault(".")
-	if _, err := v.RegisterVersion(filepath.Join(".chameleon", "state", "schema.merged.cham"), "tester", "initial"); err != nil {
+	if err := v.Initialize(); err != nil {
+		t.Fatal(err)
+	}
+	schemaSource, err := os.ReadFile(filepath.Join("schemas", "example.cham"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedPath := filepath.Join(".chameleon", "state", "schema.merged.cham")
+	if err := os.WriteFile(mergedPath, schemaSource, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.RegisterVersion(mergedPath, "tester", "initial"); err != nil {
 		t.Fatal(err)
 	}
 	if err := v.SetParanoidMode("standard"); err != nil {

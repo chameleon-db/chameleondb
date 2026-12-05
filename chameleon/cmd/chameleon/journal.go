@@ -258,7 +258,7 @@ func runJournalSchema(cmd *cobra.Command, args []string) error {
 
 	if !v.Exists() {
 		fmt.Println("❌ No vault found")
-		fmt.Println("   Run 'chameleon migrate' to initialize")
+		fmt.Println("   Run 'chameleon migrate --apply' to initialize")
 		return nil
 	}
 

@@ -66,6 +66,11 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 			return cliout.Errorf(cliout.CodeInternal, "failed to get working directory: %w", err)
 		}
 
+		// A preview (the default, --check or --dry-run) changes nothing in the
+		// project except the journal: it does not create the Schema Vault and
+		// does not save the merged schema. The first --apply creates the vault.
+		preview := dryRun || !applyMigration
+
 		// Initialize admin factory
 		printInfo("Loading configuration...")
 		factory := admin.NewManagerFactory(workDir)
@@ -99,8 +104,8 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		// Initialize Schema Vault
 		v := vault.NewVault(workDir)
 
-		// Auto-initialize vault if doesn't exist
-		if !v.Exists() {
+		// Auto-initialize vault on the first apply (a preview leaves no vault)
+		if !v.Exists() && !preview {
 			printInfo("Initializing Schema Vault...")
 			if err := v.Initialize(); err != nil {
 				journalLogger.LogError("migrate", err, map[string]interface{}{"action": "vault_init"})
@@ -109,12 +114,15 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 			printSuccess("Created .chameleon/vault/")
 		}
 
-		// Verify integrity
-		printInfo("Verifying schema integrity...")
-		vaultResult, err := v.VerifyIntegrity()
-		if err != nil {
-			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "verify_integrity"})
-			return cliout.Errorf(cliout.CodeIntegrityFailed, "integrity verification failed: %w", err)
+		// Verify integrity (there is nothing to verify before the first apply)
+		vaultResult := &vault.VerificationResult{Valid: true}
+		if v.Exists() {
+			printInfo("Verifying schema integrity...")
+			vaultResult, err = v.VerifyIntegrity()
+			if err != nil {
+				journalLogger.LogError("migrate", err, map[string]interface{}{"action": "verify_integrity"})
+				return cliout.Errorf(cliout.CodeIntegrityFailed, "integrity verification failed: %w", err)
+			}
 		}
 
 		if !vaultResult.Valid {
@@ -289,18 +297,38 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 
 		printSuccess("Schema loaded and validated")
 
-		// Save merged schema to temp file for vault registration
+		// The merged schema is saved for vault registration and for 'verify'.
+		// A preview works on a temporary copy and leaves the saved one alone.
 		mergedSchemaPath := cfg.Schema.MergedOutput
 		if strings.TrimSpace(mergedSchemaPath) == "" {
 			mergedSchemaPath = filepath.Join(workDir, ".chameleon", "state", "schema.merged.cham")
 		}
-		if err := os.MkdirAll(filepath.Dir(mergedSchemaPath), 0755); err != nil {
-			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "ensure_merged_schema_dir"})
-			return cliout.Errorf(cliout.CodeInternal, "failed to prepare merged schema directory: %w", err)
-		}
-		if err := os.WriteFile(mergedSchemaPath, []byte(mergedSchema), 0644); err != nil {
-			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "save_merged_schema"})
-			return cliout.Errorf(cliout.CodeInternal, "failed to save merged schema: %w", err)
+		if preview {
+			tmp, tmpErr := os.CreateTemp("", "chameleon-merged-*.cham")
+			if tmpErr != nil {
+				journalLogger.LogError("migrate", tmpErr, map[string]interface{}{"action": "temp_merged_schema"})
+				return cliout.Errorf(cliout.CodeInternal, "failed to create a temporary schema file: %w", tmpErr)
+			}
+			tmpPath := tmp.Name()
+			defer os.Remove(tmpPath)
+			_, writeErr := tmp.WriteString(mergedSchema)
+			if closeErr := tmp.Close(); writeErr == nil {
+				writeErr = closeErr
+			}
+			if writeErr != nil {
+				journalLogger.LogError("migrate", writeErr, map[string]interface{}{"action": "temp_merged_schema"})
+				return cliout.Errorf(cliout.CodeInternal, "failed to write a temporary schema file: %w", writeErr)
+			}
+			mergedSchemaPath = tmpPath
+		} else {
+			if err := os.MkdirAll(filepath.Dir(mergedSchemaPath), 0755); err != nil {
+				journalLogger.LogError("migrate", err, map[string]interface{}{"action": "ensure_merged_schema_dir"})
+				return cliout.Errorf(cliout.CodeInternal, "failed to prepare merged schema directory: %w", err)
+			}
+			if err := os.WriteFile(mergedSchemaPath, []byte(mergedSchema), 0644); err != nil {
+				journalLogger.LogError("migrate", err, map[string]interface{}{"action": "save_merged_schema"})
+				return cliout.Errorf(cliout.CodeInternal, "failed to save merged schema: %w", err)
+			}
 		}
 
 		// Get current state early (needed for both normal and retry paths)
@@ -370,7 +398,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		printWarning("Tables that already exist are NOT modified. Changes to existing tables (new columns, type changes) are not applied yet; apply them manually.")
 		fmt.Println()
 
-		if dryRun || !applyMigration {
+		if preview {
 			printInfo("Dry-run mode. Use --apply to execute migration.")
 			journalLogger.Log("migrate", "dry_run", map[string]interface{}{"action": "check"}, nil)
 			return nil

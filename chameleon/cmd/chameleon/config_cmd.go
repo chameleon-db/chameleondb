@@ -64,7 +64,7 @@ Examples:
 		case "mode":
 			v := vault.NewVault(workDir)
 			if !v.Exists() {
-				return fmt.Errorf("vault not initialized. Run 'chameleon migrate' first")
+				return fmt.Errorf("vault not initialized. Run 'chameleon migrate --apply' first")
 			}
 
 			previousMode, err := v.GetParanoidMode()
@@ -155,7 +155,7 @@ Examples:
 						"error":  "vault not initialized",
 					}, nil)
 				}
-				return fmt.Errorf("vault not initialized. Run 'chameleon migrate' first")
+				return fmt.Errorf("vault not initialized. Run 'chameleon migrate --apply' first")
 			}
 
 			// Check current mode
@@ -354,7 +354,7 @@ the interactive prompt on shared machines.`,
 
 		v := vault.NewVault(workDir)
 		if !v.Exists() {
-			return fmt.Errorf("vault not initialized. Run 'chameleon migrate' first")
+			return fmt.Errorf("vault not initialized. Run 'chameleon migrate --apply' first")
 		}
 
 		factory := admin.NewManagerFactory(workDir)
@@ -443,7 +443,7 @@ Examples:
 
 			v := vault.NewVault(workDir)
 			if !v.Exists() {
-				return fmt.Errorf("vault not initialized. Run 'chameleon migrate' first")
+				return fmt.Errorf("vault not initialized. Run 'chameleon migrate --apply' first")
 			}
 
 			mode, err := v.GetParanoidMode()

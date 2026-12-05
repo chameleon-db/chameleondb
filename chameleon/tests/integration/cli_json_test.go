@@ -427,8 +427,8 @@ func TestCLIApplyFailedThenRetry(t *testing.T) {
 	}
 }
 
-// TestCLIDryRunThenFirstApplySetsMode: a dry run creates the vault, and the
-// first apply after it still runs the first-apply mode flow.
+// TestCLIDryRunThenFirstApplySetsMode: a dry run leaves no vault behind, and
+// the first apply after it runs the first-apply mode flow.
 func TestCLIDryRunThenFirstApplySetsMode(t *testing.T) {
 	p := newCLIProject(t)
 
@@ -436,6 +436,9 @@ func TestCLIDryRunThenFirstApplySetsMode(t *testing.T) {
 	p.want(r, 0)
 	if !strings.Contains(r.stderr, "--set-mode only applies with --apply") {
 		t.Errorf("--set-mode without --apply should warn:\n%s", r.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(p.dir, ".chameleon", "vault")); !os.IsNotExist(err) {
+		t.Fatalf("a dry run must not create the vault (stat error: %v)", err)
 	}
 
 	p.want(p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword},
@@ -578,5 +581,20 @@ func TestCLICheckJSONKeepsEditorFormat(t *testing.T) {
 	}
 	if strings.Contains(r.stdout, "schema_version") {
 		t.Fatalf("check must not print the envelope\n%s", r)
+	}
+}
+
+// TestCLIIntrospectAfterPreviewIsNotBlocked: a preview creates no vault, so
+// there is no readonly mode to block introspect before the first apply.
+func TestCLIIntrospectAfterPreviewIsNotBlocked(t *testing.T) {
+	p := newCLIProject(t)
+	p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0)
+
+	cfg := testConfig()
+	url := fmt.Sprintf("postgresql://%s:%s@%s:%d/%s?sslmode=disable",
+		cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database)
+	env := p.want(p.run(nil, "introspect", "--json", "--force", "-o", "introspected.cham", url), 0)
+	if !env.OK {
+		t.Fatalf("introspect after a preview should run: %+v", env)
 	}
 }
