@@ -32,16 +32,32 @@ type ModeAuthConfig struct {
 	Hash string `json:"hash"`
 }
 
-// VersionEntry represents a single schema version in the vault
+// VersionEntry represents a single schema version in the vault.
+//
+// A version has two values with different jobs. SchemaDigest is its identity:
+// the canonical digest of the schema (ADR-0005), shared by schemas that
+// differ only in formatting, comments or declaration order; it decides
+// whether a schema is a new version. Hash is the SHA-256 of the stored
+// snapshot's bytes; it detects a snapshot changed after registration.
 type VersionEntry struct {
-	Version        string    `json:"version"`         // v001, v002, etc.
-	Hash           string    `json:"hash"`            // SHA256 hash
-	Timestamp      time.Time `json:"timestamp"`       // When registered
-	Author         string    `json:"author"`          // Who registered it
-	Parent         *string   `json:"parent"`          // Parent version (null for v001)
-	Locked         bool      `json:"locked"`          // Immutability flag
-	ChangesSummary string    `json:"changes_summary"` // Human-readable description
-	Files          []string  `json:"files"`           // Schema files included
+	Version   string    `json:"version"`   // v001, v002, etc.
+	Hash      string    `json:"hash"`      // SHA-256 of the snapshot bytes
+	Timestamp time.Time `json:"timestamp"` // When registered
+	Author    string    `json:"author"`    // Who registered it
+	Parent    *string   `json:"parent"`    // Parent version (null for v001)
+	Locked    bool      `json:"locked"`    // Immutability flag
+	// Human-readable description
+	ChangesSummary string   `json:"changes_summary"`
+	Files          []string `json:"files"` // Schema files included
+
+	// SchemaDigest is the canonical digest of the snapshot,
+	// "chm1:sha256:<64 hex>". Empty for a version registered before v1.4.0
+	// that has not been migrated yet (see MigrateSchemaDigests), or when the
+	// snapshot has no canonical form (SchemaDigestError says why).
+	SchemaDigest string `json:"schema_digest,omitempty"`
+	// SchemaDigestError says why SchemaDigest is empty: the snapshot does not
+	// parse, does not type-check or has no canonical form.
+	SchemaDigestError string `json:"schema_digest_error,omitempty"`
 }
 
 // IntegrityLogEntry represents a single entry in integrity.log

@@ -1,0 +1,196 @@
+package integration
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// Schema digest in the vault (E1-13, ADR-0005), end to end: a project whose
+// vault was written by v1.3.3-alpha (pkg/vault/testdata/v1.3.3) is applied
+// with this build against PostgreSQL 16.
+
+// digestV003Schema has the meaning of the fixture's current version, v003.
+const digestV003Schema = `entity User {
+    id: uuid primary,
+    email: string unique,
+    name: string,
+    created_at: timestamp default now(),
+    posts: [Post] via author_id,
+}
+
+entity Post {
+    id: uuid primary,
+    title: string,
+    author_id: uuid,
+    author: User,
+}
+`
+
+func (p *cliProject) installV133Vault(name string) {
+	p.t.Helper()
+	src := filepath.Join("..", "..", "pkg", "vault", "testdata", "v1.3.3", name)
+	dst := filepath.Join(p.dir, ".chameleon", "vault")
+	if err := os.RemoveAll(dst); err != nil {
+		p.t.Fatal(err)
+	}
+	err := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *cliProject) vaultFile(name string) string {
+	p.t.Helper()
+	data, err := os.ReadFile(filepath.Join(p.dir, ".chameleon", "vault", name))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return string(data)
+}
+
+func countLines(text, substr string) int {
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, substr) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestCLISchemaDigestOnV133Vault: preview writes nothing; the first apply
+// records digests for the old versions, keeps their hashes and logs it; the
+// digest is stable across runs; a formatting change is not a new version; a
+// real change is; status and verify compare by digest.
+func TestCLISchemaDigestOnV133Vault(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema("// app schema, reformatted since v003 was registered\n" + digestV003Schema)
+	p.installV133Vault("clean")
+	manifest := p.vaultFile("manifest.json")
+	v003Hash := strings.TrimSpace(p.vaultFile(filepath.Join("hashes", "v003.hash")))
+
+	// A preview writes nothing to the vault.
+	p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0)
+	p.want(p.run(nil, "migrate", "--json"), 0)
+	if p.vaultFile("manifest.json") != manifest {
+		t.Fatal("a preview rewrote the manifest")
+	}
+	if strings.Contains(p.vaultFile("integrity.log"), "[DIGEST]") {
+		t.Fatal("a preview wrote to the integrity log")
+	}
+
+	// status, before any migration, already compares by digest (in memory).
+	env := p.want(p.run(nil, "status", "--json"), 0)
+	schema, _ := env.Data["schema"].(map[string]any)
+	digest, _ := schema["schema_digest"].(string)
+	if schema["state"] != "up_to_date" || schema["compared_by"] != "schema_digest" ||
+		!strings.HasPrefix(digest, "chm1:sha256:") || schema["hash"] != v003Hash {
+		t.Fatalf("status before apply: %v", schema)
+	}
+
+	// First apply: same schema as v003, which is not applied yet, so v003 is
+	// applied. The digests are recorded.
+	modeEnv := []string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword}
+	r := p.run(modeEnv, "migrate", "--apply", "--json", "--no-input", "--set-mode", "standard")
+	env = p.want(r, 0)
+	if env.Data["applied"] != true || env.Data["version"] != "v003" {
+		t.Fatalf("first apply: %v\n%s", env.Data, r)
+	}
+	if env.Data["schema_digest"] != digest || env.Data["hash"] != v003Hash {
+		t.Fatalf("first apply identity: %v (want digest %s, hash %s)", env.Data, digest, v003Hash)
+	}
+	if !tableExists(t, "users") || !tableExists(t, "posts") {
+		t.Fatal("tables were not created")
+	}
+	if strings.Contains(r.stderr, "chm1:sha256:") {
+		t.Errorf("human output should show the digest without its prefix:\n%s", r.stderr)
+	}
+
+	migrated := p.vaultFile("manifest.json")
+	if strings.Count(migrated, `"schema_digest": "chm1:sha256:`) != 2 ||
+		strings.Count(migrated, `"schema_digest_error"`) != 1 ||
+		!strings.Contains(migrated, `"hash": "`+v003Hash+`"`) {
+		t.Fatalf("manifest after the first apply:\n%s", migrated)
+	}
+	log := p.vaultFile("integrity.log")
+	if countLines(log, "[DIGEST]") != 3 || countLines(log, "action=schema_digest_unavailable") != 1 {
+		t.Fatalf("integrity log:\n%s", log)
+	}
+
+	// Stable across runs: nothing changes, nothing is logged again.
+	for i := 0; i < 2; i++ {
+		env = p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+		if env.Data["up_to_date"] != true || env.Data["applied"] != false {
+			t.Fatalf("run %d: %v", i, env.Data)
+		}
+	}
+	if p.vaultFile("manifest.json") != migrated || countLines(p.vaultFile("integrity.log"), "[DIGEST]") != 3 {
+		t.Fatal("later runs changed the digests")
+	}
+
+	// Formatting and comments are not a new version.
+	p.writeSchema(strings.ReplaceAll(digestV003Schema, "    ", "\t") + "\n// trailing note\n")
+	env = p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+	if env.Data["up_to_date"] != true {
+		t.Fatalf("reformatted schema: %v", env.Data)
+	}
+
+	// status and verify agree.
+	env = p.want(p.run(nil, "status", "--json"), 0)
+	schema, _ = env.Data["schema"].(map[string]any)
+	if schema["state"] != "up_to_date" || schema["schema_digest"] != digest {
+		t.Fatalf("status: %v", schema)
+	}
+	env = p.want(p.run(nil, "verify", "--json"), 0)
+	file, _ := env.Data["schema_file"].(map[string]any)
+	if env.Data["valid"] != true || file["matches_current"] != true || file["compared_by"] != "schema_digest" {
+		t.Fatalf("verify: %v", env.Data)
+	}
+
+	// A real change is a new version with a new digest.
+	p.writeSchema(strings.Replace(digestV003Schema, "    title: string,\n", "    title: string,\n    body: string nullable,\n", 1))
+	env = p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+	if env.Data["version"] != "v004" || env.Data["schema_digest"] == digest {
+		t.Fatalf("changed schema: %v", env.Data)
+	}
+}
+
+// TestCLIEditedV133SnapshotBlocksApply: a vault whose snapshot fails its
+// content hash still fails the integrity check, and nothing is recorded.
+func TestCLIEditedV133SnapshotBlocksApply(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(digestV003Schema)
+	p.installV133Vault("edited")
+	manifest := p.vaultFile("manifest.json")
+
+	env := p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 5)
+	if env.Errors[0].Code != "integrity_failed" {
+		t.Fatalf("errors: %+v", env.Errors)
+	}
+	if p.vaultFile("manifest.json") != manifest {
+		t.Fatal("a failed integrity check must not record digests")
+	}
+	if tableExists(t, "users") {
+		t.Fatal("the database was changed")
+	}
+	env = p.want(p.run(nil, "verify", "--json"), 5)
+	if env.Data["valid"] != false {
+		t.Fatalf("verify: %v", env.Data)
+	}
+}

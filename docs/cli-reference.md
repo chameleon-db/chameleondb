@@ -13,11 +13,11 @@ Dispositions: **keep** (core to the vision), **rework** (keep the name, change b
 | `check [file]` | Check a schema for errors (used by editor extensions) | keep | Stable machine-readable output is a contract; test it |
 | `validate [file]` | Validate a schema | rework | Overlaps with `check`; merge or document the difference |
 | `migrate` | Manage database migrations | rework | Becomes plan/apply with risk classification; destructive changes gated |
-| `journal schema [version]` | Show schema version history (vault) | keep | Revisit with the canonical digest |
+| `journal schema [version]` | Show schema version history (vault) | keep | Shows the schema digest of each version since v1.4.0 |
 | `journal migrations` | Show migration history | keep | |
 | `journal last [n]`, `journal errors` | Last journal entries; error entries | keep | Journal becomes part of the audit trail |
 | `introspect <database-url>` | Generate a schema from an existing database | keep | Core of observe/drift; define the supported subset first |
-| `verify` | Verify vault integrity | rework | Extend to verify control level and drift; state the threat model |
+| `verify` | Verify vault integrity: each snapshot against its content hash; the merged schema against the current version (by schema digest) | rework | Extend to verify control level and drift; state the threat model |
 | `status` | Show status | keep | |
 | `config get`, `config set key=value` | Local configuration, including the integrity mode | keep | |
 | `config auth set-password` | Set or rotate the admin password for mode upgrades | rework | Depends on [ADR-0006](adr/0006-levels-of-control-and-role-enforcement.md); password hashing to be reviewed |
@@ -30,7 +30,7 @@ Dispositions: **keep** (core to the vision), **rework** (keep the name, change b
 
 | Command | Purpose | Depends on |
 |---|---|---|
-| `digest` | Print the canonical digest of a schema | [ADR-0005](adr/0005-canonical-schema-digest.md) |
+| `digest` | Print the canonical digest of a schema (the core and the FFI compute it since v1.4.0; there is no command yet) | [ADR-0005](adr/0005-canonical-schema-digest.md) |
 | `snapshot` | Store a baseline snapshot of a database (no data rows, no credentials) | introspection, canonical model |
 | `drift` | Compare a reference (schema, snapshot or another database) with a live database and classify differences | introspection, canonical model, `snapshot` |
 | `plan` | Produce a risk-classified change plan without applying it | diff and planning layer |
@@ -99,12 +99,27 @@ The exit code is the same with and without `--json`.
 | Command | `data` |
 |---|---|
 | `validate` | `valid` (bool), `source` (file or `project schemas`) |
-| `status` | `schema` (`state`, `current_version`, `hash`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
-| `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`), `issues[]`, `schema_file` (`exists`, `matches_current`) |
-| `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `duration_ms` |
+| `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
+| `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`) |
+| `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
 | `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
+
+`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm1:sha256:<64 hex>`; `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names are unchanged.
+
+## Schema identity
+
+Each vault version records two values ([ADR-0005](adr/0005-canonical-schema-digest.md)):
+
+- **Schema digest** (`schema_digest`): the canonical digest of the schema, computed by the Rust core. Schemas that differ only in comments, formatting, declaration order or line endings share it; any change of meaning (a column, a type, a default, a key, an entity or relation name) changes it. It decides whether the project schema is a new version. People see its first 12 hex digits without the `chm1:sha256:` prefix (`Digest: 3fa9c2e01b7d`); `--json` has the full string.
+- **Content hash** (`hash`): the SHA-256 of the stored snapshot's bytes. `verify` checks every snapshot against it to report a snapshot changed after registration.
+
+A digest identifies content. It is not a signature: whoever can rewrite a schema and the vault files can also recompute both values.
+
+Renaming a relation (`posts` → `articles`) changes the digest and creates a new version, although the database does not change, because code that uses the relation by name must change too.
+
+**Vaults written before v1.4.0** have no digests. `migrate --apply` records them, once, before it compares the schema: for each version whose snapshot passes its content hash it adds `schema_digest`, or `schema_digest_error` with the reason when the snapshot no longer parses with this version (for example a string default with an escape that is now rejected); `hash` is kept. Each recorded value is written to `.chameleon/vault/integrity.log` as a `[DIGEST]` line with the version's hash. A version whose snapshot fails its content hash is not touched (and `migrate` stops at the integrity check anyway). Previews (`migrate`, `--check`, `--dry-run`), `status` and `verify` compute missing digests in memory and write nothing. When either side of a comparison has no digest, it falls back to the content hash.
 
 ## Database connection and TLS
 

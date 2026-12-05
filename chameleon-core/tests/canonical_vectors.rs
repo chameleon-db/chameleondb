@@ -1,4 +1,4 @@
-//! Golden test vectors of the canonical schema digest spike (E1-12).
+//! Golden test vectors of the canonical schema digest (`chm1`, ADR-0005).
 //!
 //! Layout and update procedure: `tests/data/canonical/README.md`.
 //! Set `CHAMELEON_UPDATE_GOLDEN=1` to rewrite the expected files; review the
@@ -156,7 +156,7 @@ fn rejected_schemas_fail_with_the_declared_error() {
 /// test `TestCanonicalRoundTrip`, which runs S against a real database. This
 /// test compares the two canonical storage sections and checks the list of
 /// differences against `roundtrip/differences.txt`. Each line there is
-/// explained in the spike report.
+/// explained in `docs/spikes/e1-12-canonical-digest.md`.
 #[test]
 fn roundtrip_differences_are_the_documented_ones() {
     let dir = data_dir().join("roundtrip");
@@ -174,7 +174,7 @@ fn roundtrip_differences_are_the_documented_ones() {
 
 /// Canonical form that a hand-written table gets through the introspection ->
 /// `.cham` path (`roundtrip/foreign.sql`). Recorded as evidence of what that
-/// path loses; the spike report explains each loss. Not desired behaviour.
+/// path loses; `docs/spikes/e1-12-canonical-digest.md` explains each loss. Not desired behaviour.
 #[test]
 fn foreign_table_canonical_form_is_recorded() {
     let dir = data_dir().join("roundtrip");

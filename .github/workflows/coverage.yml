@@ -44,6 +44,27 @@ jobs:
           name: rust-coverage
           fail_ci_if_error: false
 
+  rust-tests-windows:
+    # The canonical digest must be identical on every platform (ADR-0005,
+    # criterion c): the golden vectors run here too. Release builds are in
+    # release.yml; this job only runs the tests.
+    name: Rust Tests (Windows)
+    runs-on: windows-latest
+
+    steps:
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Rust tests
+        working-directory: chameleon-core
+        run: cargo test
+
   coverage-go-unit:
     name: Go Unit Tests Coverage
     runs-on: ubuntu-latest

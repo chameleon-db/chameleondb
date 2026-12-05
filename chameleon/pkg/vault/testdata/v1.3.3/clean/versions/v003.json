@@ -1,0 +1,19 @@
+// ==========================================
+// From: schemas/schema.cham
+// ==========================================
+entity User {
+    id: uuid primary,
+    email: string unique,
+    name: string,
+    created_at: timestamp default now(),
+    posts: [Post] via author_id,
+}
+
+entity Post {
+    id: uuid primary,
+    title: string,
+    author_id: uuid,
+    author: User,
+}
+
+

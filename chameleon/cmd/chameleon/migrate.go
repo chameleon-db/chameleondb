@@ -200,7 +200,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		if v.Manifest != nil && v.Manifest.CurrentVersion != "" {
 			current, _ := v.GetCurrentVersion()
 			if current != nil {
-				printSuccess("Current version: %s (%s...)", current.Version, current.Hash[:12])
+				printSuccess("Current version: %s (%s)", current.Version, versionIdentity(v, current))
 				mode, modeErr := v.GetParanoidMode()
 				if modeErr != nil {
 					journalLogger.LogError("migrate", modeErr, map[string]interface{}{"action": "read_mode"})
@@ -338,6 +338,16 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 			return cliout.Errorf(cliout.CodeInternal, "failed to load current state: %w", err)
 		}
 
+		// Versions registered before v1.4.0 have no schema digest. An apply
+		// records them now (the integrity check above has passed); a preview
+		// computes them in memory and writes nothing.
+		if !preview {
+			if err := migrateVaultDigests(v); err != nil {
+				journalLogger.LogError("migrate", err, map[string]interface{}{"action": "migrate_digests"})
+				return cliout.Errorf(cliout.CodeInternal, "failed to record schema digests: %w", err)
+			}
+		}
+
 		// DETECT SCHEMA CHANGES (Schema Vault)
 
 		changed, changesSummary, err := v.DetectChanges(mergedSchemaPath)
@@ -420,9 +430,10 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 			return cliout.Errorf(cliout.CodeInternal, "failed to register version: %w", err)
 		}
 
-		printSuccess("Registered as %s (hash: %s...)", newVersion.Version, newVersion.Hash[:12])
+		printSuccess("Registered as %s (%s)", newVersion.Version, versionIdentity(v, newVersion))
 		report.Version = newVersion.Version
 		report.Hash = newVersion.Hash
+		report.SchemaDigest = newVersion.SchemaDigest
 		if newVersion.Parent != nil {
 			printInfo("Parent version: %s", *newVersion.Parent)
 		}
@@ -569,7 +580,11 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		fmt.Println()
 		fmt.Println("Summary:")
 		fmt.Printf("  Version:  %s\n", migration.Version)
-		fmt.Printf("  Hash:     %s\n", newVersion.Hash[:16]+"...")
+		if newVersion.SchemaDigest != "" {
+			fmt.Printf("  Digest:   %s\n", vault.ShortID(newVersion.SchemaDigest))
+		} else {
+			fmt.Printf("  Hash:     %s\n", newVersion.Hash[:16]+"...")
+		}
 		fmt.Printf("  Duration: %dms\n", duration)
 		fmt.Printf("  Status:   applied\n")
 		fmt.Println()
@@ -602,8 +617,41 @@ type migrateReport struct {
 	SQL              string `json:"sql,omitempty"`
 	Applied          bool   `json:"applied"`
 	Version          string `json:"version,omitempty"`
-	Hash             string `json:"hash,omitempty"`
-	DurationMs       int64  `json:"duration_ms,omitempty"`
+	// Hash is the SHA-256 of the registered snapshot's bytes.
+	Hash string `json:"hash,omitempty"`
+	// SchemaDigest is the canonical digest of the registered version
+	// ("chm1:sha256:<hex>"), its identity. Since v1.4.0.
+	SchemaDigest string `json:"schema_digest,omitempty"`
+	DurationMs   int64  `json:"duration_ms,omitempty"`
+}
+
+// versionIdentity is how a version is shown to people: "digest <12 hex>", or
+// "hash <12 hex>..." for a version without a digest.
+func versionIdentity(v *vault.Vault, entry *vault.VersionEntry) string {
+	if digest := v.VersionDigest(entry); digest != "" {
+		return "digest " + vault.ShortID(digest)
+	}
+	return "hash " + vault.ShortID(entry.Hash) + "..."
+}
+
+// migrateVaultDigests records the schema digest of the versions registered
+// before v1.4.0 and says what it did.
+func migrateVaultDigests(v *vault.Vault) error {
+	results, err := v.MigrateSchemaDigests()
+	if err != nil {
+		return err
+	}
+	for _, r := range results {
+		switch {
+		case r.Skipped:
+			printWarning("Schema digest of %s not computed: its snapshot fails its content hash (%s)", r.Version, r.Reason)
+		case r.SchemaDigest != "":
+			printInfo("Recorded schema digest of %s: %s", r.Version, vault.ShortID(r.SchemaDigest))
+		default:
+			printWarning("%s has no schema digest: %s", r.Version, r.Reason)
+		}
+	}
+	return nil
 }
 
 func init() {

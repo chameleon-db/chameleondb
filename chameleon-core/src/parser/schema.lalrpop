@@ -191,7 +191,8 @@ BoolLit: bool = {
     "false" => false,
 };
 
-StringLit: String = r#""([^"\\]|\\.)*""# => {
-    let s = <>;
-    s[1..s.len()-1].to_string()
-};
+// The value is the text between the quotes with its escapes decoded:
+// \" \\ \n \r \t. Any other backslash sequence is an error.
+StringLit: String = <l:@L> <s:r#""([^"\\]|\\.)*""#> =>?
+    crate::parser::unescape_string_literal(&s[1..s.len()-1], l + 1)
+        .map_err(|error| ParseError::User { error });

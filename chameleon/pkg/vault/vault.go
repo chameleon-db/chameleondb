@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -190,8 +191,14 @@ func (v *Vault) AppendLog(action, version string, details map[string]string) err
 		logLine += fmt.Sprintf(" version=%s", version)
 	}
 
-	for key, value := range details {
-		logLine += fmt.Sprintf(" %s=%s", key, value)
+	// Keys in sorted order, so the same entry always gives the same line.
+	keys := make([]string, 0, len(details))
+	for key := range details {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		logLine += fmt.Sprintf(" %s=%s", key, details[key])
 	}
 
 	logLine += "\n"

@@ -7,7 +7,12 @@ import (
 	"time"
 )
 
-// RegisterVersion registers a new schema version in the vault
+// RegisterVersion registers the schema in schemaPath as a new version, unless
+// it is the current version already (same schema digest, or, when either side
+// has no digest, the same content hash); then the current version is returned.
+//
+// The new version records the content hash of the snapshot and its schema
+// digest, or the reason it has none.
 func (v *Vault) RegisterVersion(schemaPath string, author string, changesSummary string) (*VersionEntry, error) {
 	// Ensure vault exists
 	if !v.Exists() {
@@ -21,18 +26,21 @@ func (v *Vault) RegisterVersion(schemaPath string, author string, changesSummary
 		return nil, err
 	}
 
-	// Compute schema hash
-	hash, err := v.ComputeSchemaHash(schemaPath)
+	// Read the schema once: the hash, the digest and the snapshot all come
+	// from the same bytes.
+	schemaContent, err := os.ReadFile(schemaPath)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read schema: %w", err)
 	}
+	hash := contentHash(schemaContent)
 
 	// Check if schema changed (compare with current version)
 	if v.Manifest.CurrentVersion != "" {
 		current, err := v.GetCurrentVersion()
-		if err == nil && current.Hash == hash {
-			// No changes
-			return current, nil
+		if err == nil {
+			if same, _ := v.CompareWithVersion(current, schemaContent); same {
+				return current, nil
+			}
 		}
 	}
 
@@ -47,12 +55,6 @@ func (v *Vault) RegisterVersion(schemaPath string, author string, changesSummary
 		parent = &parentVersion
 	}
 
-	// Read schema content
-	schemaContent, err := os.ReadFile(schemaPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read schema: %w", err)
-	}
-
 	// Create version entry
 	entry := VersionEntry{
 		Version:        version,
@@ -63,6 +65,11 @@ func (v *Vault) RegisterVersion(schemaPath string, author string, changesSummary
 		Locked:         true,
 		ChangesSummary: changesSummary,
 		Files:          []string{schemaPath},
+	}
+	if digest, err := SchemaDigestOf(schemaContent); err == nil {
+		entry.SchemaDigest = digest
+	} else {
+		entry.SchemaDigestError = err.Error()
 	}
 
 	// Save version snapshot
@@ -79,19 +86,25 @@ func (v *Vault) RegisterVersion(schemaPath string, author string, changesSummary
 	}
 
 	// Log registration
-	if err := v.AppendLog("REGISTER", version, map[string]string{
+	details := map[string]string{
 		"action":  "schema_registered",
 		"hash":    hash[:12] + "...",
 		"parent":  stringOrNull(parent),
 		"changes": changesSummary,
-	}); err != nil {
+	}
+	if entry.SchemaDigest != "" {
+		details["schema_digest"] = entry.SchemaDigest
+	}
+	if err := v.AppendLog("REGISTER", version, details); err != nil {
 		return nil, err
 	}
 
 	return &entry, nil
 }
 
-// DetectChanges checks if schema has changed since last version
+// DetectChanges reports whether the schema in schemaPath differs from the
+// current version: by schema digest, or by content hash when either side has
+// no digest (see CompareWithVersion). It writes nothing.
 func (v *Vault) DetectChanges(schemaPath string) (bool, string, error) {
 	if !v.Exists() {
 		// No vault = first time = changes exist
@@ -107,20 +120,17 @@ func (v *Vault) DetectChanges(schemaPath string) (bool, string, error) {
 		return true, "Initial schema", nil
 	}
 
-	// Compute current hash
-	currentHash, err := v.ComputeSchemaHash(schemaPath)
+	content, err := os.ReadFile(schemaPath)
 	if err != nil {
-		return false, "", err
+		return false, "", fmt.Errorf("failed to open schema: %w", err)
 	}
 
-	// Get last version hash
 	lastVersion, err := v.GetCurrentVersion()
 	if err != nil {
 		return false, "", err
 	}
 
-	if currentHash == lastVersion.Hash {
-		// No changes
+	if same, _ := v.CompareWithVersion(lastVersion, content); same {
 		return false, "", nil
 	}
 
@@ -161,18 +171,27 @@ func FormatVersion(entry *VersionEntry) string {
 
 	return fmt.Sprintf(
 		"%s\n"+
-			"├─ Hash: %s\n"+
+			"├─ %s\n"+
 			"├─ Date: %s\n"+
 			"├─ Author: %s\n"+
 			"├─ Changes: %s\n"+
 			"└─ Parent: %s",
 		entry.Version,
-		entry.Hash[:12]+"...",
+		formatIdentity(entry),
 		timestamp,
 		entry.Author,
 		entry.ChangesSummary,
 		parent,
 	)
+}
+
+// formatIdentity is the identity line of FormatVersion: the short digest, or
+// the short content hash for a version without one.
+func formatIdentity(entry *VersionEntry) string {
+	if entry.SchemaDigest != "" {
+		return "Digest: " + ShortID(entry.SchemaDigest)
+	}
+	return "Hash: " + ShortID(entry.Hash) + "..."
 }
 
 // stringOrNull returns string value or "none"

@@ -1,0 +1,4 @@
+2026-12-05T16:22:23Z [INIT] action=vault_created mode=readonly
+2026-12-05T16:22:23Z [REGISTER] version=v001 action=schema_registered hash=3e49658ce672... parent=none changes=Initial schema
+2026-12-05T16:22:23Z [REGISTER] version=v002 action=schema_registered hash=efca6cbab958... parent=v001 changes=Schema modified
+2026-12-05T16:22:23Z [REGISTER] version=v003 action=schema_registered hash=1df6c7c3d826... parent=v002 changes=Schema modified

@@ -37,11 +37,20 @@ const (
 
 // statusSchema is the schema half of the status report.
 type statusSchema struct {
-	State          string     `json:"state"`
-	CurrentVersion string     `json:"current_version,omitempty"`
-	Hash           string     `json:"hash,omitempty"`
-	LastModified   *time.Time `json:"last_modified,omitempty"`
-	Error          string     `json:"error,omitempty"`
+	State          string `json:"state"`
+	CurrentVersion string `json:"current_version,omitempty"`
+	// Hash is the SHA-256 of the current version's snapshot bytes.
+	Hash string `json:"hash,omitempty"`
+	// SchemaDigest is the canonical digest of the current version (since
+	// v1.4.0). For a version registered earlier and not migrated yet it is
+	// computed in memory from the snapshot; it is empty when the version has
+	// no digest.
+	SchemaDigest string     `json:"schema_digest,omitempty"`
+	LastModified *time.Time `json:"last_modified,omitempty"`
+	// ComparedBy says how the project schemas were compared with the current
+	// version: "schema_digest", or "hash" when either side has no digest.
+	ComparedBy string `json:"compared_by,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // statusVault is the vault half of the status report.
@@ -106,11 +115,16 @@ func buildSchemaStatus(v *vault.Vault, workDir string, wdErr error) statusSchema
 	out := statusSchema{CurrentVersion: status.CurrentVersion}
 
 	// Get current version details
-	if entry, err := v.GetCurrentVersion(); err == nil {
-		out.Hash = entry.Hash
-		ts := entry.Timestamp
-		out.LastModified = &ts
+	entry, err := v.GetCurrentVersion()
+	if err != nil {
+		out.State = schemaStateUnknown
+		out.Error = "Could not read the current version: " + err.Error()
+		return out
 	}
+	out.Hash = entry.Hash
+	out.SchemaDigest = v.VersionDigest(entry)
+	ts := entry.Timestamp
+	out.LastModified = &ts
 
 	// Compare the project schemas (as 'migrate' merges them) with the current version
 	if wdErr != nil {
@@ -126,13 +140,9 @@ func buildSchemaStatus(v *vault.Vault, workDir string, wdErr error) statusSchema
 		return out
 	}
 
-	changed, err := schemaDiffersFromVault(v, merged)
-	if err != nil {
-		out.State = schemaStateUnknown
-		out.Error = "Could not compare schema: " + err.Error()
-		return out
-	}
-	if changed {
+	same, comparedBy := v.CompareWithVersion(entry, []byte(merged))
+	out.ComparedBy = comparedBy
+	if !same {
 		out.State = schemaStateModified
 	} else {
 		out.State = schemaStateUpToDate
@@ -160,8 +170,12 @@ func printSchemaStatus(s statusSchema) {
 	}
 
 	fmt.Printf("  Current version:  %s\n", s.CurrentVersion)
+	if s.SchemaDigest != "" {
+		fmt.Printf("  Digest:          %s\n", vault.ShortID(s.SchemaDigest))
+	} else if s.Hash != "" {
+		fmt.Printf("  Hash:            %s...\n", vault.ShortID(s.Hash))
+	}
 	if s.LastModified != nil {
-		fmt.Printf("  Hash:            %s...\n", s.Hash[:12])
 		fmt.Printf("  Last modified:   %s\n", formatTimeSince(*s.LastModified))
 	}
 
@@ -173,28 +187,6 @@ func printSchemaStatus(s statusSchema) {
 	default:
 		fmt.Printf("  Status:          ⚠️  %s\n", s.Error)
 	}
-}
-
-// schemaDiffersFromVault reports whether the merged schema differs from the
-// version the vault has registered. The vault hashes files, so the content is
-// written to a temporary one.
-func schemaDiffersFromVault(v *vault.Vault, merged string) (bool, error) {
-	tmp, err := os.CreateTemp("", "chameleon-status-*.cham")
-	if err != nil {
-		return false, err
-	}
-	defer os.Remove(tmp.Name())
-
-	if _, err := tmp.WriteString(merged); err != nil {
-		tmp.Close()
-		return false, err
-	}
-	if err := tmp.Close(); err != nil {
-		return false, err
-	}
-
-	changed, _, err := v.DetectChanges(tmp.Name())
-	return changed, err
 }
 
 func buildVaultStatus(v *vault.Vault) statusVault {

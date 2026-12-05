@@ -116,7 +116,7 @@ Two different databases can therefore get the same canonical identity through th
 
 1. **The vault hash has two jobs.** `ComputeSchemaHash` decides whether a new version is needed (schema identity), and `verifyVersion` checks that the stored snapshot bytes were not modified (content integrity). The canonical digest can take the first job only: a comment change in a stored snapshot would not change it. Keep a byte hash for snapshots.
 2. **CLI output truncates hashes** (`Hash[:12]` in `migrate.go` and `status.go`). With a prefix, the first 12 characters are `chm1:sha256:`. E1-13 must change the display; those files were not touched here.
-3. **String defaults have no escape semantics.** `"a\"b"` keeps the backslash: the parser stores the characters between the quotes as written and the migration writes them as they are. `chm1` records exactly that; deciding escapes later will change digests of affected schemas.
+3. **String defaults have no escape semantics.** `"a\"b"` keeps the backslash: the parser stores the characters between the quotes as written and the migration writes them as they are. `chm1` records exactly that; deciding escapes later will change digests of affected schemas. *(Resolved in E1-13: the escapes `\" \\ \n \r \t` are decoded and any other is a parse error; ADR-0005, decision 7.)*
 4. **A belongs-to relation alone creates no foreign key.** Only `[Target] via key` on the parent does. The canonical model reflects the migration (the belongs-to is logical only), but users may expect a constraint.
 5. **Entity names that collide after case folding and table names over 63 bytes are not rejected** by the type checker; PostgreSQL would fail or truncate. The canonical builder rejects them.
 6. **Foreign-key logic is now in two places** (migration generator and canonical builder). A test checks they agree on the fixture; E1-13 should make the generator read the canonical model (ADR-0005 consequence "single source for SQL planning").
@@ -154,6 +154,6 @@ Vault versions store the raw schema text (`versions/vNNN.json`) and SHA-256 of t
 3. **Introspection drops defaults, array element types, type parameters, identity, checks and indexes, and hides type warnings in comments.** Superseded if the catalog front-end replaces the `.cham` path for drift.
 4. **E1-13 scope** as above, including the content-hash / schema-digest split and the CLI display change (coordinate with the `migrate.go` / ADR-0015 work).
 5. **Type checker: reject names that collide after case folding and storage names over the length limit** (relates to E1-18).
-6. **Define string-literal escapes in the DSL** before E1-13 fixes the format.
+6. **Define string-literal escapes in the DSL** before E1-13 fixes the format. *(Done in E1-13.)*
 7. **Run `cargo test` on Windows in pull-request CI** so the vectors are checked on both platforms.
 8. **Decide whether a belongs-to without a matching has-many should create a foreign key** (product decision; changes digests and migrations).

@@ -1,4 +1,4 @@
-//! Data types of the canonical schema model, format `chm1` (prototype).
+//! Data types of the canonical schema model, format `chm1`.
 //!
 //! Every struct declares its fields in alphabetical order of their serialized
 //! names, and every collection is kept sorted by the builder. The encoder

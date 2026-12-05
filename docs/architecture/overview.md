@@ -47,7 +47,7 @@ flowchart LR
 | FFI bridge | Call the C ABI through cgo | Go |
 | Engine | Build queries, execute them, run mutations with write guards, map results | Go |
 | Connector | PostgreSQL connection pool (pgx) | Go |
-| Vault | Store schema versions under `.chameleon/vault`, hash them (SHA-256 of the schema text), enforce integrity modes (readonly, standard, privileged, emergency), keep an integrity log | Go |
+| Vault | Store schema versions under `.chameleon/vault`, identify them by canonical digest (computed in Rust through the FFI) and keep the SHA-256 of each stored snapshot, enforce integrity modes (readonly, standard, privileged, emergency), keep an integrity log | Go |
 | Journal and state | Local record of operations and migration state | Go |
 | Introspection | Generate a schema from an existing PostgreSQL database | Go |
 | CLI | User-facing commands ([reference](../cli-reference.md)) | Go |
@@ -57,7 +57,7 @@ flowchart LR
 
 **Check a schema.** `chameleon check|validate file.cham` → Go reads the file → FFI → Rust parses and type-checks → diagnostics returned as JSON → printed.
 
-**Migrate.** `chameleon migrate` → schema is parsed and checked → migration DDL generated in Rust → vault registers the schema version (hash, mode check) → DDL executed through pgx → journal and migration state updated.
+**Migrate.** `chameleon migrate` → schema is parsed and checked → migration DDL generated in Rust → vault registers the schema version (canonical digest and snapshot hash, mode check) → DDL executed through pgx → journal and migration state updated.
 
 **Query.** Application code uses the engine API (`Filter`, `Include`, `OrderBy`, …) → query description serialised to JSON → Rust generates SQL → Go executes it through the connection pool → rows are mapped to results.
 
@@ -72,7 +72,7 @@ These are the facts the redesign must address; details of security findings are 
 - Two languages joined by cgo make building and installing harder ([ADR-0011](../adr/0011-language-runtime-and-distribution.md)).
 - Behaviour is duplicated in Rust and Go for mutations.
 - Generated SQL is not guaranteed to be deterministic.
-- The schema hash is computed over the source text, not over a canonical form ([ADR-0005](../adr/0005-canonical-schema-digest.md)). A prototype canonical model and digest exists in `chameleon-core/src/canonical/` (spike E1-12) but nothing uses it yet.
+- Since v1.4.0 the vault identifies a schema version by its canonical digest (`chm1:sha256:…`, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. Versions registered before v1.4.0 get a digest the first time `migrate --apply` runs, when their snapshot passes its byte hash and still parses.
 - The vault is a set of local files; its integrity checks detect accidental or unexpected change, not a privileged user who edits files and hashes.
 - Only PostgreSQL is supported, and introspection covers a subset of objects.
 - Several documents describe capabilities beyond what the code does; they are being corrected.
@@ -121,7 +121,7 @@ flowchart TB
 
 | Area | Today | Target |
 |---|---|---|
-| Schema identity | SHA-256 of source text | Canonical digest |
+| Schema identity | Canonical digest `chm1` in the vault (since v1.4.0); SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
 | Source languages | `.cham` | `.cham` plus SQL import and introspection into one model |
 | Backends | PostgreSQL | PostgreSQL and SQLite behind adapters |
 | Control | Local modes, password | Levels of control verified against database roles |

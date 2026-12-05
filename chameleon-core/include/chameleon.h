@@ -107,4 +107,23 @@ char *chameleon_entity_to_table(const char *entity_name, char **error_out);
  */
 char *chameleon_table_to_entity(const char *table_name, char **error_out);
 
+/**
+ * Canonical digest of a schema, `chm1:sha256:<64 hex>` (ADR-0005): the
+ * identity of what the schema means, independent of formatting, comments
+ * and declaration order. `source` is `.cham` text; it is parsed, type-checked
+ * and canonicalized.
+ *
+ * A digest identifies content. It is not a signature: whoever can rewrite a
+ * schema can also recompute its digest.
+ *
+ * # Safety
+ * - `source` must be NULL or a valid NUL-terminated C string.
+ * - `error_out` may be NULL. When not NULL, it is set to NULL on success and
+ *   to an error message on failure (NULL input, invalid UTF-8, or a schema
+ *   that does not parse, does not type-check or has no canonical form).
+ * - Returns NULL on error. Free a non-NULL result and any error message with
+ *   `chameleon_free_string`.
+ */
+char *chameleon_schema_digest(const char *source, char **error_out);
+
 #endif  /* CHAMELEON_H */

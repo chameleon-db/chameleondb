@@ -74,8 +74,8 @@ pub fn canonical_default(default: &DefaultValue) -> CanonicalDefault {
     let (kind, value) = match default {
         DefaultValue::Now => ("function", "now".to_string()),
         DefaultValue::UUIDv4 => ("function", "uuid_v4".to_string()),
-        // The DSL keeps the characters between the quotes as written, and the
-        // migration stores them as written too, so no unescaping happens here.
+        // The parser has already decoded the escapes, so this is the value the
+        // database stores.
         DefaultValue::StringLiteral(s) => ("string", s.clone()),
         DefaultValue::BoolLiteral(b) => ("bool", b.to_string()),
         DefaultValue::IntLiteral(n) => ("number", n.to_string()),

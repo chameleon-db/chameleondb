@@ -22,7 +22,7 @@
 
 ## What is ChameleonDB
 
-ChameleonDB helps you keep a reliable relationship between the schema you declare, the changes you make to it, and the real state of your database. It treats the schema as a versioned, hash-checked artifact, records every change in a local audit trail, and lets you restrict who may change the schema through integrity modes.
+ChameleonDB helps you keep a reliable relationship between the schema you declare, the changes you make to it, and the real state of your database. It treats the schema as a versioned, hash-checked artifact, records every change in a local log, and lets you restrict who may change the schema through integrity modes.
 
 It is not a database engine. Today it works with PostgreSQL only.
 
@@ -36,7 +36,7 @@ That direction is a plan, not a description of the current code. Read the [produ
 
 - **Schema language and checker.** Declare entities, fields and relations in `.cham` files; parse and type-check them.
 - **Migration generation for PostgreSQL.** Preview the SQL (`--dry-run`) and apply it.
-- **Schema Vault.** Each registered schema version is stored locally with a SHA-256 hash of its source text and its parent version.
+- **Schema Vault.** Each registered schema version is stored locally with its canonical schema digest (its identity: comments, formatting and declaration order do not change it), a SHA-256 hash of the stored text (to detect a snapshot changed later) and its parent version.
 - **Integrity modes.** Four modes (`readonly`, `standard`, `privileged`, `emergency`) decide whether schema changes are allowed. Moving to a higher privilege asks for a password.
 - **Integrity verification and audit log.** Checks the vault before operations and records events in an append-only log.
 - **Introspection.** Generate a schema from an existing PostgreSQL database.

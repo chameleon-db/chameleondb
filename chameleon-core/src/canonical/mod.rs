@@ -1,8 +1,21 @@
-//! Canonical schema model and digest — **spike prototype** (E1-12, ADR-0005).
+//! Canonical schema model and digest, format `chm1` (ADR-0005).
 //!
-//! Not used by the CLI, the vault or the FFI. It exists to test whether a
-//! canonical, versioned identity of a schema is workable. See
-//! `docs/spikes/e1-12-canonical-digest.md`.
+//! The digest is the identity of a schema: two schemas that mean the same
+//! thing share it, whatever their formatting, comments or declaration order.
+//! The vault records it for every version (`schema_digest`), and `migrate`,
+//! `status` and `verify` compare schemas by it. The FFI exposes it as
+//! `chameleon_schema_digest`. Design notes: `docs/spikes/e1-12-canonical-digest.md`.
+//!
+//! Rules that keep the format stable (do not break them without a new format
+//! identifier, see [`FORMAT`]):
+//! 1. the encoded document has no JSON numbers;
+//! 2. object keys are sorted (struct fields are declared alphabetically);
+//! 3. no `Debug` formatting reaches a canonical value;
+//! 4. every collection is sorted and deduplicated;
+//! 5. a changed golden digest is a format change: bump `chm1` when the
+//!    encoding or the meaning of a canonical value changes incompatibly;
+//! 6. nothing here panics on user input;
+//! 7. documentation describes an identity, not a protection.
 //!
 //! A digest identifies content. It is not a signature: anyone who can rewrite
 //! a schema can also recompute its digest.
