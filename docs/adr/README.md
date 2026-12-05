@@ -30,6 +30,7 @@ Short documents that capture one significant decision each: the context, the opt
 | [0013](0013-mode-and-password-threat-model.md) | Mode and password: what they protect and what they do not | Proposed |
 | [0014](0014-open-core-boundary.md) | Open-core boundary and contribution terms | Accepted |
 | [0015](0015-agent-interface.md) | Agent interface — one contract, read-only by construction | Proposed |
+| [0016](0016-semantic-dsl-types.md) | Semantic, backend-neutral DSL types | Proposed |
 
 ## Template
 
