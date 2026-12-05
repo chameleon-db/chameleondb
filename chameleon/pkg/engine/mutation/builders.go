@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine"
 )
 
@@ -138,16 +139,9 @@ func (ib *InsertBuilder) debugContext() *engine.DebugContext {
 }
 
 func (ib *InsertBuilder) generateSQL() (string, []interface{}, error) {
-	// Table name: entity table name (handles pluralization correctly), or a
-	// simple lowercase + "s" fallback when the entity is unknown.
-	tableName := strings.ToLower(ib.entity) + "s"
-	if ib.schema.GetEntity(ib.entity) != nil {
-		tableName = entityToTableName(ib.entity)
-	}
-
-	quotedTable, err := engine.QuoteIdent(tableName)
+	quotedTable, err := quotedTableName(ib.entity)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid table name for entity %q", ib.entity)
+		return "", nil, err
 	}
 
 	var fields []string
@@ -313,9 +307,9 @@ func (ub *UpdateBuilder) debugContext() *engine.DebugContext {
 }
 
 func (ub *UpdateBuilder) generateSQL() (string, []interface{}, error) {
-	tableName, err := engine.QuoteIdent(entityToTableName(ub.entity))
+	tableName, err := quotedTableName(ub.entity)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid table name for entity %q", ub.entity)
+		return "", nil, err
 	}
 
 	var setClauses []string
@@ -477,9 +471,9 @@ func (db *DeleteBuilder) debugContext() *engine.DebugContext {
 }
 
 func (db *DeleteBuilder) generateSQL() (string, []interface{}, error) {
-	tableName, err := engine.QuoteIdent(entityToTableName(db.entity))
+	tableName, err := quotedTableName(db.entity)
 	if err != nil {
-		return "", nil, fmt.Errorf("invalid table name for entity %q", db.entity)
+		return "", nil, err
 	}
 
 	whereClauses, values, err := buildWhere(db.filters, 1)
@@ -513,37 +507,23 @@ func (db *DeleteBuilder) parseFilters() map[string]interface{} {
 
 // UTILITIES
 
-// entityToTableName converts entity names to table names.
-// It handles snake_case conversion and simple pluralization.
-//
-// Examples:
-//
-//	User → users
-//	OrderItem → order_items
-//	TodoList → todo_lists
-func entityToTableName(entity string) string {
-	// Convert PascalCase to snake_case.
-	var result []rune
-	for i, r := range entity {
-		if i > 0 && r >= 'A' && r <= 'Z' {
-			result = append(result, '_')
-		}
-		result = append(result, r)
+// quotedTableName returns the quoted table name of an entity. The name is
+// derived by the Rust core (ffi.EntityToTable), the same function the
+// migration generator uses, so a mutation targets the table the migration
+// created (E1-17). There is no second naming rule in Go.
+func quotedTableName(entity string) (string, error) {
+	if entity == "" {
+		return "", fmt.Errorf("invalid table name: empty entity name")
 	}
-
-	name := strings.ToLower(string(result))
-
-	// Apply irregular plural when available.
-	if plural, ok := irregularPlurals[name]; ok {
-		return plural
+	table, err := ffi.EntityToTable(entity)
+	if err != nil {
+		return "", fmt.Errorf("invalid table name for entity %q: %w", entity, err)
 	}
-
-	// Apply regular pluralization.
-	if !strings.HasSuffix(name, "s") {
-		name += "s"
+	quoted, err := engine.QuoteIdent(table)
+	if err != nil {
+		return "", fmt.Errorf("invalid table name for entity %q", entity)
 	}
-
-	return name
+	return quoted, nil
 }
 
 func mutationOperatorToSQL(op string) (string, error) {

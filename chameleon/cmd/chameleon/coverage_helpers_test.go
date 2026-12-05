@@ -204,8 +204,16 @@ entity User {
 	if got := params.add(float64(4)); got != "$1" || params[0] != engine.NewSQLParam(int64(4)) {
 		t.Fatalf("playgroundParams.add() = %q, %#v", got, params)
 	}
-	if got := toSnakeCase("DisplayName"); got != "display_name" || pluralize("users") != "users" {
+	if got := toSnakeCase("DisplayName"); got != "display_name" {
 		t.Fatal("string helpers returned unexpected values")
+	}
+	for name, want := range map[string]string{"User": "users", "Person": "people", "OrderItem": "order_items", "Category": "categories"} {
+		if got, err := playgroundTableName(&engine.Entity{Name: name}); err != nil || got != want {
+			t.Fatalf("playgroundTableName(%s) = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if _, err := playgroundTableName(&engine.Entity{Name: strings.Repeat("A", 70)}); err == nil {
+		t.Fatal("playgroundTableName accepted a table name longer than 63 bytes")
 	}
 }
 

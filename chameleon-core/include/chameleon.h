@@ -81,4 +81,30 @@ const char *clear_schema_cache(void);
 const char *generate_mutation_sql(const char *mutation_json,
                                   const char *schema_json);
 
+/**
+ * Table name of an entity, under the one naming rule (`sql::naming`,
+ * E1-17): `OrderItem` -> `order_items`, `Person` -> `people`.
+ *
+ * The result is not validated as an identifier; callers quote it with
+ * their identifier check before it reaches SQL.
+ *
+ * # Safety
+ * - `entity_name` must be NULL or a valid NUL-terminated C string.
+ * - `error_out` may be NULL. When not NULL, it is set to NULL on success and
+ *   to an error message on failure.
+ * - Returns NULL on error (NULL input, invalid UTF-8). Free a non-NULL
+ *   result and any error message with `chameleon_free_string`.
+ */
+char *chameleon_entity_to_table(const char *entity_name, char **error_out);
+
+/**
+ * Suggested entity name for an existing table, the best-effort inverse of
+ * `chameleon_entity_to_table` (`order_items` -> `OrderItem`). Used by
+ * introspection.
+ *
+ * # Safety
+ * Same contract as `chameleon_entity_to_table`.
+ */
+char *chameleon_table_to_entity(const char *table_name, char **error_out);
+
 #endif  /* CHAMELEON_H */

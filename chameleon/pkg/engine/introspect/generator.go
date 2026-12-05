@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine/mutation"
+	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
 )
 
 // GenerateChameleonSchema converts introspected tables to .cham format
@@ -16,7 +16,10 @@ func GenerateChameleonSchema(tables []TableInfo) (string, error) {
 
 	// First pass: entities and fields
 	for _, table := range tables {
-		entityName := toEntityName(table.Name)
+		entityName, err := toEntityName(table.Name)
+		if err != nil {
+			return "", err
+		}
 		sb.WriteString(fmt.Sprintf("entity %s {\n", entityName))
 
 		for _, col := range table.Columns {
@@ -56,8 +59,14 @@ func GenerateChameleonSchema(tables []TableInfo) (string, error) {
 				hasFK = true
 			}
 			if col.ForeignKey != nil {
-				sourceEntity := toEntityName(table.Name)
-				targetEntity := toEntityName(col.ForeignKey.ReferencedTable)
+				sourceEntity, err := toEntityName(table.Name)
+				if err != nil {
+					return "", err
+				}
+				targetEntity, err := toEntityName(col.ForeignKey.ReferencedTable)
+				if err != nil {
+					return "", err
+				}
 				sb.WriteString(fmt.Sprintf(
 					"//   %s.%s: [%s] via %s,\n",
 					sourceEntity,
@@ -105,20 +114,14 @@ func mapColumnType(sqlType string) (string, bool) {
 	return "string", false
 }
 
-// toEntityName converts table name to entity name
-// users -> User, user_posts -> UserPost
-func toEntityName(tableName string) string {
-	parts := strings.Split(tableName, "_")
-	for i, part := range parts {
-		if len(part) > 0 {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		}
+// toEntityName suggests an entity name for a table: users -> User,
+// user_posts -> UserPost, people -> Person. It is the inverse of the table
+// naming rule and is implemented once, in the Rust core
+// (ffi.TableToEntity, E1-17).
+func toEntityName(tableName string) (string, error) {
+	name, err := ffi.TableToEntity(tableName)
+	if err != nil {
+		return "", fmt.Errorf("cannot derive an entity name for table %q: %w", tableName, err)
 	}
-
-	if len(parts) > 0 {
-		lastIdx := len(parts) - 1
-		parts[lastIdx] = mutation.SingularizeName(parts[lastIdx])
-	}
-
-	return strings.Join(parts, "")
+	return name, nil
 }

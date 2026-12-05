@@ -481,21 +481,37 @@ func TestDeleteBuilder_GenerateSQL_NoFilters(t *testing.T) {
 	}
 }
 
-func TestEntityToTableName(t *testing.T) {
+func TestQuotedTableNameUsesTheSharedRule(t *testing.T) {
 	tests := []struct {
 		entity string
 		want   string
 	}{
-		{"User", "users"},
-		{"OrderItem", "order_items"},
-		{"TodoList", "todo_lists"},
-		{"Post", "posts"},
+		{"User", `"users"`},
+		{"OrderItem", `"order_items"`},
+		{"TodoList", `"todo_lists"`},
+		{"Post", `"posts"`},
+		{"Person", `"people"`},
+		{"Category", `"categories"`},
+		{"Address", `"addresses"`},
+		{"HTTPServer", `"http_servers"`},
+		{"UUIDKey", `"uuid_keys"`},
 	}
 
 	for _, tt := range tests {
-		got := entityToTableName(tt.entity)
+		got, err := quotedTableName(tt.entity)
+		if err != nil {
+			t.Fatalf("quotedTableName(%q) error: %v", tt.entity, err)
+		}
 		if got != tt.want {
-			t.Errorf("entityToTableName(%q) = %q, want %q", tt.entity, got, tt.want)
+			t.Errorf("quotedTableName(%q) = %q, want %q", tt.entity, got, tt.want)
+		}
+	}
+}
+
+func TestQuotedTableNameRejectsUnstorableNames(t *testing.T) {
+	for _, entity := range []string{"", "A b", strings.Repeat("A", 70), "User\x00X", "U\xff"} {
+		if got, err := quotedTableName(entity); err == nil {
+			t.Errorf("quotedTableName(%q) = %q, want an error", entity, got)
 		}
 	}
 }

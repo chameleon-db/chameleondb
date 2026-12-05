@@ -8,6 +8,35 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+Planned as v1.4.0. It changes what some schemas create in the database; read the migration notes before upgrading a project that has already been applied.
+
+### Breaking
+- **Table names (E1-17).** Migrations, queries, mutations and `introspect` now derive table names with one rule, implemented once in the Rust core and called by Go through the FFI. Before, the Rust core (migrations, queries) and the Go runtime (mutations, introspection) used different rules, so a mutation could target a table the migration had not created. The rule is described in [docs/cli-reference.md](docs/cli-reference.md#table-names). Tables created by earlier versions keep their names; the generator never renames a table. Entity names whose table changes, compared with what `migrate` created before:
+
+  | Entity | Before (migrations) | Now |
+  |---|---|---|
+  | An irregular plural: `Person`, `Child`, `Datum` | `persons`, `childs`, `datums` | `people`, `children`, `data` |
+  | Consonant + `y`: `Category`, `Company` | `categorys`, `companys` | `categories`, `companies` |
+  | Ending in `s`: `Address`, `Status`, `News` | `addresss`, `statuss`, `newss` | `addresses`, `statuses`, `news` |
+  | Other dictionary words: `Box`, `Match`, `Tax` | `boxs`, `matchs`, `taxs` | `boxes`, `matches`, `taxes` |
+  | An acronym followed by a word: `HTTPLog`, `UUIDKey` | `httplogs`, `uuidkeys` | `http_logs`, `uuid_keys` |
+  | A digit followed by a capital: `V2Item` | `v2items` | `v2_items` |
+
+  Names such as `User`, `OrderItem` or `TodoList` do not change.
+- `check` and `migrate` reject schemas in which two entities map to the same table (`User` and `USER`; `Bus` and `Buses`), two fields of one entity differ only in case (`email` and `Email`), or a table or column name is longer than 63 bytes. Such schemas created broken or truncated tables before.
+- Go API: `mutation.SingularizeName` is removed; use `introspect` or the FFI binding `ffi.TableToEntity` (internal). The irregular-plural dictionary now lives in `chameleon-core/src/sql/naming.rs` only.
+
+### Migration notes (table names)
+1. Before upgrading, list the table names the new version expects: with v1.4.0, run `chameleon migrate --dry-run` (it writes nothing) and compare the `CREATE TABLE` names with the tables in your database (`\dt` in `psql`).
+2. For each entity whose table name changed, rename the table in a maintenance window:
+   ```sql
+   ALTER TABLE persons RENAME TO people;
+   ALTER TABLE categorys RENAME TO categories;
+   ```
+   Foreign keys follow the renamed table. Constraint and index names keep their old text; this does not affect behavior.
+3. If you do not rename: queries and mutations on those entities fail with "relation does not exist", and the next `migrate --apply` that includes a schema change creates new, empty tables with the new names next to the old ones (the generator uses `CREATE TABLE IF NOT EXISTS`).
+4. To keep an old table name without renaming the table, there is no per-entity override yet. The only way today is to rename the entity so that the rule gives the old name (for example `entity Persons` gives `persons`), which also changes the entity name in your queries and code. A `@table("...")` override is proposed as a follow-up.
+
 ### Changed
 - `migrate` without `--apply` (the default, `--check`, `--dry-run`) is now a pure preview. It no longer creates `.chameleon/vault/` and no longer saves `.chameleon/state/schema.merged.cham`; only the journal is written. The first `migrate --apply` creates the vault, in `readonly` mode, as before. Consequences: `status` reports "no vault" and `verify` exits 7 until the first apply; `introspect` is no longer blocked by a vault that only a preview created; `--set-mode standard` still works on the first successful apply. The messages that said "run `chameleon migrate`" to create the vault now say `chameleon migrate --apply`.
 

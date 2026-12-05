@@ -107,6 +107,43 @@ pub enum TypeCheckError {
         second: usize,
     },
 
+    #[error(
+        "Entities '{first}' and '{second}' both map to table '{table}'; rename one of them"
+    )]
+    TableNameCollision {
+        first: String,
+        second: String,
+        table: String,
+    },
+
+    #[error(
+        "Entity '{entity}' maps to table '{table}', which is not a valid table name: it must be ASCII letters, digits or '_', start with a letter or '_', and be at most 63 bytes ({len} bytes); shorten the entity name"
+    )]
+    InvalidTableName {
+        entity: String,
+        table: String,
+        len: usize,
+    },
+
+    #[error(
+        "Fields '{first}' and '{second}' in entity '{entity}' both map to column '{column}' (column names are case-insensitive); rename one of them"
+    )]
+    ColumnNameCollision {
+        entity: String,
+        first: String,
+        second: String,
+        column: String,
+    },
+
+    #[error(
+        "Field '{field}' in '{entity}' is not a valid column name: it must be ASCII letters, digits or '_', start with a letter or '_', and be at most 63 bytes ({len} bytes)"
+    )]
+    InvalidColumnName {
+        entity: String,
+        field: String,
+        len: usize,
+    },
+
     #[error("Duplicate field name '{field}' in entity '{entity}'")]
     DuplicateField {
         entity: String,

@@ -454,6 +454,78 @@ pub extern "C" fn generate_mutation_sql(
 
 // HELPER FUNCTION
 
+/// Shared body of the naming functions: read `input` as UTF-8, apply `f`,
+/// and return a newly allocated string, or NULL with a message in
+/// `error_out`. Panics inside `f` are caught and reported as errors.
+unsafe fn naming_call(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+    f: fn(&str) -> String,
+) -> *mut c_char {
+    if !error_out.is_null() {
+        *error_out = ptr::null_mut();
+    }
+    if input.is_null() {
+        set_error(error_out, "Input string is null");
+        return ptr::null_mut();
+    }
+    let name = match CStr::from_ptr(input).to_str() {
+        Ok(s) => s,
+        Err(_) => {
+            set_error(error_out, "Input is not valid UTF-8");
+            return ptr::null_mut();
+        }
+    };
+    let result = match std::panic::catch_unwind(|| f(name)) {
+        Ok(r) => r,
+        Err(_) => {
+            set_error(error_out, "Internal error while deriving a name");
+            return ptr::null_mut();
+        }
+    };
+    match CString::new(result) {
+        Ok(c_str) => c_str.into_raw(),
+        Err(_) => {
+            set_error(error_out, "Derived name contains a NUL byte");
+            ptr::null_mut()
+        }
+    }
+}
+
+/// Table name of an entity, under the one naming rule (`sql::naming`,
+/// E1-17): `OrderItem` -> `order_items`, `Person` -> `people`.
+///
+/// The result is not validated as an identifier; callers quote it with
+/// their identifier check before it reaches SQL.
+///
+/// # Safety
+/// - `entity_name` must be NULL or a valid NUL-terminated C string.
+/// - `error_out` may be NULL. When not NULL, it is set to NULL on success and
+///   to an error message on failure.
+/// - Returns NULL on error (NULL input, invalid UTF-8). Free a non-NULL
+///   result and any error message with `chameleon_free_string`.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_entity_to_table(
+    entity_name: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    naming_call(entity_name, error_out, crate::sql::naming::entity_to_table)
+}
+
+/// Suggested entity name for an existing table, the best-effort inverse of
+/// `chameleon_entity_to_table` (`order_items` -> `OrderItem`). Used by
+/// introspection.
+///
+/// # Safety
+/// Same contract as `chameleon_entity_to_table`.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_table_to_entity(
+    table_name: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    naming_call(table_name, error_out, crate::sql::naming::table_to_entity)
+}
+
 unsafe fn set_error(error_out: *mut *mut c_char, message: &str) {
     if !error_out.is_null() {
         if let Ok(c_str) = CString::new(message) {
@@ -466,6 +538,78 @@ unsafe fn set_error(error_out: *mut *mut c_char, message: &str) {
 mod tests {
     use super::*;
     use std::ffi::CString;
+
+    /// Call a naming function and return (result, error), freeing both.
+    fn naming(
+        f: unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char,
+        input: *const c_char,
+    ) -> (Option<String>, Option<String>) {
+        let mut err: *mut c_char = ptr::null_mut();
+        unsafe {
+            let out = f(input, &mut err);
+            let take = |p: *mut c_char| {
+                if p.is_null() {
+                    None
+                } else {
+                    let s = CStr::from_ptr(p).to_string_lossy().into_owned();
+                    chameleon_free_string(p);
+                    Some(s)
+                }
+            };
+            (take(out), take(err))
+        }
+    }
+
+    #[test]
+    fn test_entity_to_table_ffi() {
+        let name = CString::new("OrderItem").unwrap();
+        assert_eq!(
+            naming(chameleon_entity_to_table, name.as_ptr()),
+            (Some("order_items".to_string()), None)
+        );
+        let name = CString::new("Person").unwrap();
+        assert_eq!(naming(chameleon_entity_to_table, name.as_ptr()).0.as_deref(), Some("people"));
+    }
+
+    #[test]
+    fn test_table_to_entity_ffi() {
+        let name = CString::new("order_items").unwrap();
+        assert_eq!(
+            naming(chameleon_table_to_entity, name.as_ptr()),
+            (Some("OrderItem".to_string()), None)
+        );
+    }
+
+    #[test]
+    fn test_naming_ffi_null_input_returns_error() {
+        for f in [chameleon_entity_to_table, chameleon_table_to_entity] {
+            let (out, err) = naming(f, ptr::null());
+            assert!(out.is_none());
+            assert_eq!(err.as_deref(), Some("Input string is null"));
+        }
+    }
+
+    #[test]
+    fn test_naming_ffi_invalid_utf8_returns_error() {
+        let bytes: &[u8] = &[b'U', 0xff, 0xfe, 0];
+        for f in [chameleon_entity_to_table, chameleon_table_to_entity] {
+            let (out, err) = naming(f, bytes.as_ptr() as *const c_char);
+            assert!(out.is_none());
+            assert_eq!(err.as_deref(), Some("Input is not valid UTF-8"));
+        }
+    }
+
+    #[test]
+    fn test_naming_ffi_accepts_null_error_out() {
+        unsafe {
+            assert!(chameleon_entity_to_table(ptr::null(), ptr::null_mut()).is_null());
+            let name = CString::new("User").unwrap();
+            let out = chameleon_entity_to_table(name.as_ptr(), ptr::null_mut());
+            assert!(!out.is_null());
+            assert_eq!(CStr::from_ptr(out).to_str().unwrap(), "users");
+            chameleon_free_string(out);
+        }
+    }
 
     #[test]
     fn test_parse_schema_success() {

@@ -17,15 +17,29 @@ func TestToEntityName(t *testing.T) {
 		{name: "irregular plural in last segment", tableName: "user_people", want: "UserPerson"},
 		{name: "irregular ending with es", tableName: "statuses", want: "Status"},
 		{name: "already singular", tableName: "profile", want: "Profile"},
+		{name: "consonant y plural", tableName: "categories", want: "Category"},
+		{name: "dictionary es plural", tableName: "addresses", want: "Address"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := toEntityName(tt.tableName)
+			got, err := toEntityName(tt.tableName)
+			if err != nil {
+				t.Fatalf("toEntityName(%q) error: %v", tt.tableName, err)
+			}
 			if got != tt.want {
 				t.Fatalf("toEntityName(%q) = %q, want %q", tt.tableName, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestToEntityNameRejectsInvalidInput(t *testing.T) {
+	if _, err := toEntityName("users\x00x"); err == nil {
+		t.Fatal("expected an error for a table name with a NUL byte")
+	}
+	if _, err := GenerateChameleonSchema([]TableInfo{{Name: "bad\xff"}}); err == nil {
+		t.Fatal("expected GenerateChameleonSchema to fail on an invalid table name")
 	}
 }
 

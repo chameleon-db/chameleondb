@@ -1,3 +1,3 @@
-// expect-error: both map to the storage name 'users'
+// expect-error: both map to table 'users'
 entity User { id: uuid primary, }
 entity USER { id: uuid primary, }

@@ -19,6 +19,8 @@ void chameleon_free_string(char* s);
 const char* chameleon_version(void);
 extern int chameleon_generate_sql(const char* query_json, const char* schema_json, char** error_out);
 extern int chameleon_generate_migration(const char* schema_json, char** error_out);
+char* chameleon_entity_to_table(const char* entity_name, char** error_out);
+char* chameleon_table_to_entity(const char* table_name, char** error_out);
 */
 import "C"
 import (
@@ -188,6 +190,53 @@ func GenerateMigration(schemaJSON string) (string, error) {
 	output := C.GoString(errorOut)
 	C.chameleon_free_string(errorOut)
 	return output, nil
+}
+
+// EntityToTable returns the table name of an entity under the one naming rule,
+// implemented in the Rust core (chameleon-core/src/sql/naming.rs, E1-17):
+// OrderItem -> order_items, Person -> people, HTTPServer -> http_servers.
+//
+// The result is not validated as an identifier; quote it with
+// engine.QuoteIdent before it reaches SQL.
+func EntityToTable(entityName string) (string, error) {
+	return namingCall(entityName, func(in *C.char, errOut **C.char) *C.char {
+		return C.chameleon_entity_to_table(in, errOut)
+	})
+}
+
+// TableToEntity returns a suggested entity name for an existing table, the
+// best-effort inverse of EntityToTable (order_items -> OrderItem). Acronyms
+// are not recovered (http_servers -> HttpServer).
+func TableToEntity(tableName string) (string, error) {
+	return namingCall(tableName, func(in *C.char, errOut **C.char) *C.char {
+		return C.chameleon_table_to_entity(in, errOut)
+	})
+}
+
+// namingCall passes name to a Rust naming function and frees what it returns.
+// A Go string may contain NUL bytes, which C would silently truncate, so such
+// names are rejected here.
+func namingCall(name string, call func(*C.char, **C.char) *C.char) (string, error) {
+	if strings.IndexByte(name, 0) >= 0 {
+		return "", errors.New("name contains a NUL byte")
+	}
+
+	cName := C.CString(name)
+	defer C.free(unsafe.Pointer(cName))
+
+	var cError *C.char
+	cResult := call(cName, &cError)
+	if cError != nil {
+		defer C.chameleon_free_string(cError)
+	}
+	if cResult == nil {
+		if cError != nil {
+			return "", errors.New(C.GoString(cError))
+		}
+		return "", errors.New("name derivation failed")
+	}
+	defer C.chameleon_free_string(cResult)
+	return C.GoString(cResult), nil
 }
 
 // GenerateMutationSQL calls Rust FFI to generate mutation SQL
