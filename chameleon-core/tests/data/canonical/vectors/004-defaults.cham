@@ -1,0 +1,11 @@
+// Each kind of default value.
+entity Setting {
+    id: uuid primary default uuid(),
+    created_at: timestamp default now(),
+    label: string default "it's \"quoted\" ñ",
+    enabled: bool default false,
+    retries: int default -3,
+    ratio: float default 0.25,
+    whole: float default 2,
+    price: decimal default 9.99,
+}

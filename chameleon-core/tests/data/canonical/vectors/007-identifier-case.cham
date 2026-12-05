@@ -1,0 +1,6 @@
+// Mixed-case names are folded the way the database stores them.
+entity HTTPLog {
+    id: uuid primary,
+    statusCode: int,
+    UserAgent: string nullable,
+}

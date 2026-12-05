@@ -72,7 +72,7 @@ These are the facts the redesign must address; details of security findings are 
 - Two languages joined by cgo make building and installing harder ([ADR-0011](../adr/0011-language-runtime-and-distribution.md)).
 - Behaviour is duplicated in Rust and Go for mutations.
 - Generated SQL is not guaranteed to be deterministic.
-- The schema hash is computed over the source text, not over a canonical form ([ADR-0005](../adr/0005-canonical-schema-digest.md)).
+- The schema hash is computed over the source text, not over a canonical form ([ADR-0005](../adr/0005-canonical-schema-digest.md)). A prototype canonical model and digest exists in `chameleon-core/src/canonical/` (spike E1-12) but nothing uses it yet.
 - The vault is a set of local files; its integrity checks detect accidental or unexpected change, not a privileged user who edits files and hashes.
 - Only PostgreSQL is supported, and introspection covers a subset of objects.
 - Several documents describe capabilities beyond what the code does; they are being corrected.

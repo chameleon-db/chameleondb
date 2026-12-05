@@ -1,0 +1,17 @@
+// Entities, fields and relations in another order.
+entity Purchase {
+    customer: Customer,
+    customer_id: uuid,
+    total: decimal,
+    id: uuid primary,
+}
+
+entity Customer {
+    orders: [Purchase] via customer_id,
+    created_at: timestamp default now(),
+    credit: float default 1,
+    age: int nullable,
+    name: string,
+    email: string unique,
+    id: uuid primary default uuid(),
+}

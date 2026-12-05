@@ -1,0 +1,9 @@
+// Backend annotations parse but are outside the subset: they are listed in
+// "unsupported" and are part of the digest.
+entity Session {
+    id: uuid primary,
+    token: string @cache,
+    events: int @olap,
+    embedding: vector(4) @vector,
+    model_input: string @ml,
+}

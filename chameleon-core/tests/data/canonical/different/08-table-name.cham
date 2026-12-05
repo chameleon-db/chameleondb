@@ -1,0 +1,17 @@
+// an entity, and its table, is renamed (relations updated)
+entity Customer {
+    id: uuid primary default uuid(),
+    email: string unique,
+    name: string,
+    age: int nullable,
+    credit: float default 1,
+    created_at: timestamp default now(),
+    orders: [Sale] via customer_id,
+}
+
+entity Sale {
+    id: uuid primary,
+    total: decimal,
+    customer_id: uuid,
+    customer: Customer,
+}

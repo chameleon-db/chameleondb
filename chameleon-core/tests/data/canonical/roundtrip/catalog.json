@@ -1,0 +1,179 @@
+[
+  {
+    "Name": "canon_authors",
+    "Columns": [
+      {
+        "Name": "id",
+        "Type": "uuid",
+        "Nullable": false,
+        "PrimaryKey": true,
+        "Unique": false,
+        "DefaultVal": "gen_random_uuid()",
+        "ForeignKey": null
+      },
+      {
+        "Name": "active",
+        "Type": "boolean",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "true",
+        "ForeignKey": null
+      },
+      {
+        "Name": "age",
+        "Type": "integer",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "balance",
+        "Type": "numeric",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "created_at",
+        "Type": "timestamp without time zone",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "now()",
+        "ForeignKey": null
+      },
+      {
+        "Name": "display_name",
+        "Type": "character varying",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "email",
+        "Type": "character varying",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": true,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "nickname",
+        "Type": "character varying",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "'anon'::character varying",
+        "ForeignKey": null
+      },
+      {
+        "Name": "rating",
+        "Type": "double precision",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "0.5",
+        "ForeignKey": null
+      },
+      {
+        "Name": "tags",
+        "Type": "ARRAY",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "visits",
+        "Type": "integer",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": "'-3'::integer",
+        "ForeignKey": null
+      }
+    ]
+  },
+  {
+    "Name": "canon_books",
+    "Columns": [
+      {
+        "Name": "id",
+        "Type": "uuid",
+        "Nullable": false,
+        "PrimaryKey": true,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "author_id",
+        "Type": "uuid",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "title",
+        "Type": "character varying",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      }
+    ]
+  },
+  {
+    "Name": "canon_reviews",
+    "Columns": [
+      {
+        "Name": "id",
+        "Type": "uuid",
+        "Nullable": false,
+        "PrimaryKey": true,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "body",
+        "Type": "character varying",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "book_id",
+        "Type": "uuid",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Name": "stars",
+        "Type": "integer",
+        "Nullable": false,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      }
+    ]
+  }
+]

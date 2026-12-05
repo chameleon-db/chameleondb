@@ -1,0 +1,9 @@
+canon_authors.active.default: expected bool:true, found no default
+canon_authors.created_at.default: expected function:now, found no default
+canon_authors.id.default: expected function:uuid_v4, found no default
+canon_authors.nickname.default: expected string:anon, found no default
+canon_authors.rating.default: expected number:0.5, found no default
+canon_authors.tags.type: expected array<string>, found string
+canon_authors.visits.default: expected number:-3, found no default
+canon_books.foreign_key(author_id): expected canon_authors(id), found absent
+canon_reviews.foreign_key(book_id): expected canon_books(id), found absent

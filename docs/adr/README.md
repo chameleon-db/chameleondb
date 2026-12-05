@@ -19,7 +19,7 @@ Short documents that capture one significant decision each: the context, the opt
 | [0002](0002-honest-claims-policy.md) | Honest claims policy | Accepted |
 | [0003](0003-initial-audience-and-claims-boundary.md) | Initial audience and claims boundary | Accepted |
 | [0004](0004-git-as-history-substrate.md) | Git as history substrate; lifecycle states live on references | Proposed |
-| [0005](0005-canonical-schema-digest.md) | Canonical schema digest as the first technical deliverable | Proposed |
+| [0005](0005-canonical-schema-digest.md) | Canonical schema digest as the first technical deliverable | Accepted (revised); database comparison Proposed |
 | [0006](0006-levels-of-control-and-role-enforcement.md) | Levels of control and role-based enforcement | Proposed |
 | [0007](0007-data-access-layer-scope.md) | Scope of the data-access layer | Open |
 | [0008](0008-schema-source-dsl-vs-sql-first.md) | Schema source and the role of the DSL | Proposed (direction); details Open |

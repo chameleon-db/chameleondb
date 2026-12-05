@@ -1,0 +1,13 @@
+// Every type of the current vocabulary, including nested arrays and vector.
+entity Sample {
+    id: uuid primary,
+    a_string: string,
+    an_int: int,
+    a_decimal: decimal,
+    a_bool: bool,
+    a_timestamp: timestamp,
+    a_float: float,
+    an_embedding: vector(3),
+    some_tags: [string],
+    a_matrix: [[int]] nullable,
+}
