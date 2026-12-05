@@ -106,6 +106,26 @@ The exit code is the same with and without `--json`.
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
+## Database connection and TLS
+
+`DATABASE_URL` (or `database.connection_string` in `.chameleon.yml`) is a PostgreSQL URL. TLS is chosen with the standard `sslmode` parameter, and the other `ssl*` parameters go in the same URL:
+
+```
+postgresql://user:password@db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem
+```
+
+| `sslmode` | What it does |
+|---|---|
+| `disable` | Plain text. |
+| `prefer` (default when `sslmode` is absent) | TLS if the server offers it, without verifying the certificate; plain text otherwise. |
+| `require` | TLS is mandatory; the certificate is not verified. |
+| `verify-ca` | TLS, and the certificate must be signed by the CA in `sslrootcert`. |
+| `verify-full` | Like `verify-ca`, and the certificate must match the host name. |
+
+The default does not protect against someone who can intercept the connection. For a database reached over a network you do not control, use `verify-full` with `sslrootcert`. Local development against a container can keep `sslmode=disable` (`chameleon init --compose` writes it).
+
+Before the release that follows v1.3.3-alpha, the Go connector used by the data-access layer ignored the URL's `sslmode` and always used `disable`; the CLI honored it.
+
 ## Paranoid mode and the first apply
 
 A new project starts in `readonly` mode. `readonly` locks the schema **after the first successful `migrate --apply`**: from then on, `migrate` (check or apply) is refused with `mode_blocked` until the mode is raised (`chameleon config auth set-password`, then `chameleon config set mode=standard`).

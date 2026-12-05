@@ -1,7 +1,11 @@
 package engine
 
 import (
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -34,7 +38,94 @@ func TestConnectionString(t *testing.T) {
 	assertContains(t, connStr, "dbname=chameleon")
 	assertContains(t, connStr, "user=postgres")
 	assertContains(t, connStr, "password=secret")
-	assertContains(t, connStr, "sslmode=disable")
+	// No sslmode: the driver default (prefer) applies.
+	if strings.Contains(connStr, "sslmode") {
+		t.Errorf("zero SSLMode must leave sslmode out, got %q", connStr)
+	}
+}
+
+func TestConnectionStringSSLModeAndParams(t *testing.T) {
+	config := ConnectorConfig{
+		Host: "db.example.com", Port: 5432, Database: "app", User: "u", Password: "p",
+		SSLMode: "verify-full",
+		Params:  "connect_timeout=7&application_name=my+app",
+	}
+	connStr := config.ConnectionString()
+	assertContains(t, connStr, "sslmode=verify-full")
+	assertContains(t, connStr, "connect_timeout=7")
+	assertContains(t, connStr, "application_name='my app'")
+	// Parameters are sorted, so the string is the same on every run.
+	if connStr != config.ConnectionString() {
+		t.Error("ConnectionString is not deterministic")
+	}
+
+	parsed, err := pgconn.ParseConfig(connStr)
+	if err != nil {
+		t.Fatalf("pgx cannot parse %q: %v", connStr, err)
+	}
+	if parsed.TLSConfig == nil || parsed.TLSConfig.InsecureSkipVerify || parsed.TLSConfig.ServerName != "db.example.com" {
+		t.Errorf("verify-full must verify the certificate for the host, got %+v", parsed.TLSConfig)
+	}
+	if parsed.ConnectTimeout != 7*time.Second {
+		t.Errorf("connect_timeout = %v", parsed.ConnectTimeout)
+	}
+	if parsed.RuntimeParams["application_name"] != "my app" {
+		t.Errorf("application_name = %q", parsed.RuntimeParams["application_name"])
+	}
+}
+
+func TestConnectionStringQuotesSpecialCharacters(t *testing.T) {
+	for _, password := range []string{"pa ss", "it's", `back\slash`, "a=b", "", "tab\there", "p@ss:/?#"} {
+		config := ConnectorConfig{Host: "localhost", Port: 5432, Database: "d", User: "u", Password: password}
+		parsed, err := pgconn.ParseConfig(config.ConnectionString())
+		if err != nil {
+			t.Fatalf("password %q: %v", password, err)
+		}
+		if parsed.Password != password {
+			t.Errorf("password %q came back as %q", password, parsed.Password)
+		}
+	}
+}
+
+func TestParseConnectionStringSSLMode(t *testing.T) {
+	config, err := ParseConnectionString("postgresql://u:p@host:5433/db?sslmode=require&sslrootcert=/ca.pem&connect_timeout=5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.SSLMode != "require" {
+		t.Errorf("SSLMode = %q", config.SSLMode)
+	}
+	if config.Params != "connect_timeout=5&sslrootcert=%2Fca.pem" {
+		t.Errorf("Params = %q", config.Params)
+	}
+	if strings.Contains(config.Params, "sslmode") {
+		t.Error("sslmode must not be repeated in Params")
+	}
+
+	plain, err := ParseConnectionString("postgresql://u:p@host/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.SSLMode != "" || plain.Params != "" {
+		t.Errorf("no query: want empty SSLMode and Params, got %q %q", plain.SSLMode, plain.Params)
+	}
+}
+
+func TestParseConnectionStringRejectsInvalidSSLMode(t *testing.T) {
+	_, err := ParseConnectionString("postgresql://u:p@host/db?sslmode=yes")
+	if err == nil || !strings.Contains(err.Error(), "invalid sslmode") {
+		t.Fatalf("want invalid sslmode error, got %v", err)
+	}
+}
+
+func TestParseConnectionStringRoundTripKeepsSSLMode(t *testing.T) {
+	for _, mode := range []string{"disable", "allow", "prefer", "require", "verify-ca", "verify-full"} {
+		config, err := ParseConnectionString("postgresql://u:p@h/d?sslmode=" + mode)
+		if err != nil {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		assertContains(t, config.ConnectionString(), "sslmode="+mode)
+	}
 }
 
 func TestNewConnectorNotConnected(t *testing.T) {
