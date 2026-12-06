@@ -317,7 +317,7 @@ chameleon config set mode=standard
 # Check what changed
 chameleon verify
 
-# View audit log
+# View the event log (a plain file)
 cat .chameleon/vault/integrity.log
 ```
 

@@ -215,8 +215,8 @@ If no name is provided, initializes in current directory.`,
 		fmt.Println("  .chameleon/           Admin directory (auto-managed)")
 		fmt.Println("    ├── config.yml      Configuration source")
 		fmt.Println("    ├── state/          Local state (not versioned)")
-		fmt.Println("    ├── journal/        Audit logs (not versioned)")
-		fmt.Println("    └── backups/        Backup files (not versioned)")
+		fmt.Println("    ├── journal/        Operation journal (not versioned)")
+		fmt.Println("    └── backups/        Reserved, not used yet (not versioned)")
 		fmt.Println("  schemas/              Schema files")
 		if choices.CreateExample {
 			fmt.Println("    └── example.cham    Example schema")
@@ -360,7 +360,7 @@ chameleon migrate --apply
 ├── .chameleon/             Admin directory (local, not versioned)
 │   ├── config.yml          Source config
 │   ├── state/              Current DB state
-│   ├── journal/            Audit logs
+│   ├── journal/            Operation journal
 │   └── backups/            Reserved: ChameleonDB does not create backups yet
 ├── schemas/                Schema files
 │   └── example.cham        Example schema
@@ -431,7 +431,7 @@ chameleon journal migrations
 chameleon migrate --check
 ` + "```" + `
 
-### View audit log
+### View the operation journal
 
 ` + "```bash" + `
 chameleon journal last 10
