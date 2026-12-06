@@ -2,7 +2,7 @@
 
 ![ChameleonDB](docs/logo-720x180.png)
 
-*Schema-governed database platform with explicit integrity guarantees*
+*Keep the schema you declare, the changes you make to it and your PostgreSQL database in step*
  
 [![License: Apache](https://img.shields.io/badge/license-Apache%20License%202.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org)
@@ -22,7 +22,7 @@
 
 ## What is ChameleonDB
 
-ChameleonDB helps you keep a reliable relationship between the schema you declare, the changes you make to it, and the real state of your database. It treats the schema as a versioned, hash-checked artifact, records every change in a local log, and lets you restrict who may change the schema through integrity modes.
+ChameleonDB helps you keep a reliable relationship between the schema you declare, the changes you make to it, and the real state of your database. It treats the schema as a versioned artifact with a content digest and hashes that detect unexpected changes, records what the CLI does in a local log, and has integrity modes that make the CLI refuse a schema change by mistake. These are local guards, not access control: see the [security model](docs/en/SECURITY.md).
 
 It is not a database engine. Today it works with PostgreSQL only.
 
@@ -37,8 +37,8 @@ That direction is a plan, not a description of the current code. Read the [produ
 - **Schema language and checker.** Declare entities, fields and relations in `.cham` files; parse and type-check them.
 - **Migration generation for PostgreSQL.** Preview the SQL (`--dry-run`) and apply it.
 - **Schema Vault.** Each registered schema version is stored locally with its canonical schema digest (its identity: comments, formatting and declaration order do not change it), a SHA-256 hash of the stored text (to detect a snapshot changed later) and its parent version.
-- **Integrity modes.** Four modes (`readonly`, `standard`, `privileged`, `emergency`) decide whether schema changes are allowed. Moving to a higher privilege asks for a password.
-- **Integrity verification and audit log.** Checks the vault before operations and records events in an append-only log.
+- **Integrity modes.** Four modes (`readonly`, `standard`, `privileged`, `emergency`) decide whether schema changes are allowed. Raising the mode asks for a password. The modes are guards in the CLI; they are not access control.
+- **Integrity verification and event log.** Checks the vault before operations and appends the events of the CLI to a plain-text log. The log can be edited by anyone with write access; it is not a compliance record.
 - **Introspection.** Generate a schema from an existing PostgreSQL database.
 - **Data-access layer.** A query and mutation builder for Go with field selection, eager loading and write guards (updates and deletes without a filter are blocked). This layer is a supporting component and its scope is under review ([ADR-0007](docs/adr/0007-data-access-layer-scope.md)).
 
@@ -46,7 +46,8 @@ That direction is a plan, not a description of the current code. Read the [produ
 
 - The vault **detects** changes made to its files outside the tool. It does **not** protect against someone who can edit both the files and their hashes.
 - Integrity modes control what the **CLI** allows. They do not replace database permissions; a user with direct database access is not restricted by them.
-- The hash is computed over the schema source text, so formatting changes alter it. A canonical form is planned ([ADR-0005](docs/adr/0005-canonical-schema-digest.md)).
+- The schema digest identifies content (comments, formatting and declaration order do not change it, [ADR-0005](docs/adr/0005-canonical-schema-digest.md)). It is not a signature. ChameleonDB does not compare a live database with your schema yet.
+- The full list of guarantees, threats and exclusions is in the [security model](docs/en/SECURITY.md).
 
 ## Quick start
 
@@ -145,12 +146,12 @@ The vault lives under `.chameleon/vault/`:
 .chameleon/vault/
 ├── manifest.json       # current version and history
 ├── mode.json           # current integrity mode
-├── integrity.log       # append-only audit trail
+├── integrity.log       # event log, appended by the CLI (a plain file)
 ├── versions/           # one snapshot per registered version (v001.json, ...)
 └── hashes/             # SHA-256 of each version (v001.hash, ...)
 ```
 
-Every `migrate` verifies the vault first. If a version file no longer matches its hash, the operation stops and reports which file differs. Treat this as tamper **detection** for accidental or unexpected edits; see "What the guarantees mean" above.
+Every `migrate` verifies the vault first. If a version file no longer matches its hash, the operation stops and reports which file differs. Treat this as **detection** of accidental or unexpected edits; see "What the guarantees mean" above.
 
 ## Integrity modes
 
@@ -158,8 +159,8 @@ Every `migrate` verifies the vault first. If a version file no longer matches it
 |------|------|--------------|----------------|
 | `readonly` | R3 | Production (default) | Blocked |
 | `standard` | R2 | Development teams | Allowed through the normal flow |
-| `privileged` | R1 | DBAs | Allowed directly, logged |
-| `emergency` | R0 | Incident recovery | Allowed with checks relaxed, audited |
+| `privileged` | R1 | DBAs | Allowed; behaves like `standard` today |
+| `emergency` | R0 | Incident recovery | Allowed; behaves like `standard` today |
 
 ```bash
 chameleon config get mode
@@ -167,7 +168,7 @@ chameleon config set mode=standard    # upgrade: asks for the mode password
 chameleon config set mode=readonly    # downgrade: no password
 ```
 
-The password check is a local safeguard. Its storage is being reviewed and it is not a substitute for database roles.
+The password check is a local safeguard: the password is stored as an Argon2id verifier, but anyone who can write to `.chameleon/` can delete `mode_auth.json` and set a new one. It is not a substitute for database roles.
 
 ## Using the Go library
 
@@ -206,7 +207,7 @@ Then `go get github.com/chameleon-db/chameleondb/chameleon@latest`. If the libra
 | Project | `init`, `status`, `version`, `uninstall` |
 | Schema | `check`, `validate`, `introspect <database-url>` |
 | Migrations | `migrate` (`--dry-run`, `--apply`), `verify` |
-| History and audit | `journal schema`, `journal migrations`, `journal last`, `journal errors` |
+| History | `journal schema`, `journal migrations`, `journal last`, `journal errors` |
 | Configuration | `config get`, `config set`, `config auth set-password` |
 | Development tools | `query`, `playground-sql` |
 

@@ -22,10 +22,10 @@ var (
 
 var journalCmd = &cobra.Command{
 	Use:   "journal <subcommand>",
-	Short: "Query and audit the operation journal",
-	Long: `View and search the operation journal (audit log).
+	Short: "Query the operation journal",
+	Long: `View and search the operation journal.
 
-The journal is an append-only log of all ChameleonDB operations.
+The journal is a plain-text log of the operations that the CLI performed.
 Stored in .chameleon/journal/ with daily rotation.
 
 Subcommands:

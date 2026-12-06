@@ -1,398 +1,108 @@
-# Security Model
-
-ChameleonDB implements a **defense-in-depth security model** with multiple layers protecting schema integrity and access control.
-
----
-
-## Overview
-
-```
-┌───────────────────────────────────────┐
-│  Application Code (Restricted)        │
-│  - Can only load from vault           │
-│  - Mode enforcement at runtime        │
-└───────────────────────────────────────┘
-                  ↓
-┌───────────────────────────────────────┐
-│  Schema Vault (Source of Truth)       │
-│  - Versioned schemas                  │
-│  - SHA256 integrity                   │
-│  - Immutable snapshots                │
-└───────────────────────────────────────┘
-                  ↑
-┌───────────────────────────────────────┐
-│  CLI (Trusted)                        │
-│  - Merge schemas                      │
-│  - Verify integrity                   │
-│  - Register versions                  │
-└───────────────────────────────────────┘
-```
-
----
+# Security model: what ChameleonDB guarantees and what it does not
 
-## Security Layers
+This document states what the Schema Vault and the integrity modes protect against, the threats they were designed for and the ones they do not cover. It follows [ADR-0002](../adr/0002-honest-claims-policy.md) (every claim needs an implementation or a test) and [ADR-0013](../adr/0013-mode-and-password-threat-model.md) (modes and password). The README, the CLI help and the website must not make a stronger claim than this page. If one does, it is a bug: please report it.
 
-### Layer 1: File Permissions (OS-level)
+To report a vulnerability, see [SECURITY.md in the repository root](../../SECURITY.md).
 
-```bash
-# Recommended permissions
-chmod 700 .chameleon/              # Owner only
-chmod 700 .chameleon/vault/
-chmod 600 .chameleon/vault/auth/   # Passwords
-chmod 644 .chameleon.yml           # Readable config
-```
-
-**Purpose:** Prevent unauthorized file system access
-
----
-
-### Layer 2: Hash Integrity (Vault)
-
-Every schema version is cryptographically hashed:
-
-```
-.chameleon/vault/
-├── manifest.json          # Version metadata
-├── versions/
-│   ├── v001.json         # Schema snapshot
-│   └── v002.json
-└── hashes/
-    ├── v001.hash         # SHA256 verification
-    └── v002.hash
-```
-
-**How it works:**
-1. Schema is saved to `versions/v001.json`
-2. SHA256 hash computed and saved to `hashes/v001.hash`
-3. On every load, hash is verified
-4. If mismatch → integrity violation detected
-
-**Purpose:** Tamper detection
-
----
-
-### Layer 3: Integrity Modes (Access Control)
-
-Four operational modes control schema modifications:
-
-| Mode | Ring | Access | Schema Changes |
-|------|------|--------|----------------|
-| **readonly** | R3 | Production default | ❌ Blocked |
-| **standard** | R2 | Development teams | ✅ Controlled |
-| **privileged** | R1 | DBAs | ✅ Direct (logged) |
-| **emergency** | R0 | Incident recovery | ✅ No checks (audited) |
-
-**Mode enforcement:**
-- Application code checks mode before operations
-- Mode upgrades require password authentication
-- All mode changes logged in audit trail
+**Status:** ChameleonDB is alpha software. It has not been independently audited and makes no compliance or certification claim. Do not use the current alpha with untrusted input or for production data.
 
-**Example:**
-```bash
-# Try to modify in readonly mode
-$ chameleon migrate --apply
-❌ readonly mode: schema modifications blocked
-
-# Upgrade with password
-$ chameleon config set mode=standard
-🔐 Enter password: ****
-✅ Mode upgraded
+## In one paragraph
 
-# Now modification allowed
-$ chameleon migrate --apply
-✅ Migration applied
-```
+ChameleonDB keeps **local files** that describe your schema history and checks them for **unexpected changes**. It also has **modes** that make the CLI refuse to apply a migration by mistake. Both are guards against accidents and against edits made outside the tool. Neither is access control: anyone who can write to the project directory, run the CLI as the project's user or connect to the database with the right credentials is not stopped by them. Real enforcement is done by database roles and operating-system permissions.
 
-**Purpose:** Runtime access control
+## What each part does
 
----
+| Part | What it does | What it does not do |
+|------|--------------|---------------------|
+| **Schema Vault** (`.chameleon/vault/`) | Stores each registered schema version as a snapshot, with its SHA-256 hash and a schema digest. `verify`, `migrate` and the Go engine at start-up recompute the hash of every snapshot and stop on a mismatch. | Does not prevent edits. Does not detect an edit that also rewrites the hash, the digest, the manifest and the log. |
+| **Schema digest** (`chm1:sha256:...`) | Identifies the content of a schema regardless of comments, formatting and declaration order. | It is not a signature. It says whether two schemas are the same, not who wrote them. |
+| **Integrity modes** (`mode.json`) | `readonly` makes `migrate` and `introspect` refuse to run after the first successful apply. Raising the mode asks for a password. | Not access control. Does not affect queries or mutations through the Go API. `privileged` and `emergency` behave like `standard` today. |
+| **Mode password** (`mode_auth.json`) | Argon2id verifier. Changing an existing password needs the current one. | See "Known gaps": deleting the file lets a new password be set. |
+| **Mode consistency check** | `verify`, `migrate` and the Go engine at start-up compare `mode.json` with the last mode recorded in `integrity.log`, and report a mismatch as an integrity failure. | Does not detect an edit of both files. |
+| **Event log** (`integrity.log`) and **journal** | Plain-text records of what the CLI did, with times. Useful to reconstruct what happened. | Not tamper-proof: they are plain files that anyone with write access can edit or delete. The journal is git-ignored and local to each machine. Not a legal or compliance record. |
+| **Go engine** (`engine.NewEngine`, `NewEngineAt`) | Loads the schema from `.chameleon/state/schema.merged.cham` after verifying the vault. | See the next section. |
 
-### Layer 4: Vault-Enforced Loading
+## Threat model
 
-Application code **cannot bypass** vault:
+Who can do what, and what ChameleonDB does about it.
 
-```go
-// ✅ SECURE (default)
-eng, err := engine.NewEngine()
-// ↑ Loads ONLY from .chameleon/state/schema.merged.cham
-// ↑ Verifies integrity automatically
-// ↑ Enforces mode restrictions
+| Scenario | Result |
+|----------|--------|
+| A teammate or a tool edits a snapshot (`versions/vNNN.json`) or its hash file by mistake | **Detected** by `verify`, `migrate` and the engine at start-up. The command stops and names the version. |
+| `mode.json` is edited to a less restrictive mode, `integrity.log` is not | **Detected** (mode consistency check). |
+| Someone edits `mode.json` **and** `integrity.log` | Not detected. The log is a plain text file. |
+| Someone edits a snapshot **and** its hash file, digest and manifest entry | Not detected. The hashes are stored next to what they cover. |
+| `.chameleon/state/schema.merged.cham` is edited after the last `migrate` | `verify` reports it (the merged file no longer has the digest of the current version). The Go engine reads this file at start-up and does **not** compare it with the vault. |
+| A Go program uses the exported API to load a schema of its own (`NewEngineForCLI`, `LoadSchemaFromString`) | Not prevented. Those functions exist for the CLI and for tests; the "load only from the vault" behaviour of `NewEngine` is a convention of that constructor, not a barrier. |
+| Someone with write access to `.chameleon/` deletes `mode_auth.json` and sets a new password | Possible. See "Known gaps". |
+| Someone who can run `chameleon` as the project's user sets the mode with the password in the environment (`CHAMELEON_MODE_PASSWORD`) | Allowed: that is what the password is for. Whoever has the password has the mode. |
+| Someone with database credentials runs SQL directly | **Outside** ChameleonDB. Neither the vault nor the modes see it. |
+| Someone intercepts the connection between ChameleonDB and PostgreSQL | Depends on `sslmode`. The default is `prefer`, which does not verify the certificate. See "Connecting to the database". |
+| An application sends untrusted values to a query or mutation | Values are sent as bound parameters; table and column names are validated against the schema and quoted. This is not a claim about the rest of the application. |
+| Someone with root on the machine | Outside the model. |
 
-// ❌ INSECURE (blocked by mode)
-eng.LoadSchemaFromFile("untrusted.cham")
-// → Error: blocked by readonly mode
-```
+## What ChameleonDB guarantees
 
-**Purpose:** Prevent schema bypass attacks
+Each item says how it is checked.
 
----
+- **A changed snapshot is reported.** If a version file, its hash file or its manifest entry no longer match, `verify` exits `5` and `migrate` stops before it reads your schema. Tested in `pkg/vault` and in the CLI end-to-end tests.
+- **A change of mode outside the CLI is reported** when the log was not edited with it. Tested in `pkg/vault` (`mode_consistency_test.go`).
+- **`readonly` stops `migrate` after the first successful apply, and `introspect` once the vault exists,** with exit code `4` (`mode_blocked`). Tested in the CLI end-to-end tests and the integration tests.
+- **Previews write nothing.** `migrate` without `--apply` does not create the vault, register a version or connect to the database. Tested.
+- **An existing mode password cannot be replaced without the current one** through `config auth set-password`. The verifier is Argon2id with the OWASP minimum parameters. Tested in `pkg/vault` (`mode_auth_test.go`).
+- **The tool does not create backups and has no rollback.** It says so when you apply a migration. Take your own backup (`pg_dump`) first.
 
-### Layer 5: Audit Trail
+## What ChameleonDB does not guarantee
 
-Complete event logging:
+- It does not stop anyone who can write to `.chameleon/`, run the CLI as you or reach the database.
+- It does not prove who changed what. `author` in the manifest is the `USER` environment variable.
+- It does not keep records that would stand as an audit trail, as evidence or for a compliance regime.
+- It does not protect a stolen password, a password in a shell history or in a CI log, or a machine that is already compromised.
+- It does not compare a live database with your schema yet. A table created by an older version, or changed by hand, can differ from the schema without any warning.
+- It does not alter existing tables. `migrate` is create-only.
+- It does not enforce roles or permissions in PostgreSQL.
 
-**integrity.log (append-only):**
-```
-2026-02-23T10:30:00Z [INIT] vault_created version=v001
-2026-02-23T10:30:00Z [REGISTER] schema_registered version=v001 hash=3f2a8b9c...
-2026-02-23T10:35:00Z [MIGRATE] migration_applied version=v001 tables_created=3
-2026-02-23T15:45:00Z [MODE_CHANGE] from=readonly to=privileged type=upgrade
-2026-02-23T15:50:00Z [SCHEMA_PATH] action=schema_paths_changed new_paths=schemas/ mode=privileged
-```
+## Known gaps
 
-**journal (structured):**
-```json
-{
-  "timestamp": "2026-02-23T10:30:00Z",
-  "action": "migrate",
-  "status": "applied",
-  "details": {
-    "version": "v001",
-    "duration_ms": 45
-  }
-}
-```
+These are known and written down; none is a surprise.
 
-**Purpose:** Forensics and compliance
+- **Mode state is not signed.** Editing `mode.json` and `integrity.log` together goes undetected. A signed mode state is a direction in ADR-0013 (H1), not a commitment, and needs a spike.
+- **`mode_auth.json` is git-ignored on purpose** (a fresh clone has none). Deleting it and setting a new password therefore works. Treat the password as a safeguard against accidents.
+- **The Go engine does not compare the merged schema file with the vault** at start-up.
+- **Vaults created before the initial mode was recorded in the log** are not checked for mode edits.
+- **`privileged` and `emergency` behave like `standard`.** They have no extra checks and log nothing extra.
+- **File permissions follow the process umask.** The CLI creates directories with `0755` and files with `0644`, except `mode_auth.json` (`0600`). If the machine is shared, restrict `.chameleon/` yourself (`chmod -R go-rwx .chameleon`).
+- **The journal records `tables_created=0` for every apply** (a known bug, tracked as an issue).
 
----
+## Connecting to the database
 
-## Threat Model
+The CLI and the Go library read `sslmode` and the other `ssl*` parameters of the connection string. Without `sslmode` the default is `prefer`: TLS when the server offers it, certificate not verified, plain text otherwise. For a database that you reach over a network you do not control, use `sslmode=verify-full` and `sslrootcert`. Before v1.4.0-alpha the Go library ignored `sslmode` and connected in plain text. See [Database connection and TLS](../cli-reference.md#database-connection-and-tls).
 
-### What ChameleonDB Protects Against
+Keep the connection string out of files: use `DATABASE_URL` in the environment, and `${DATABASE_URL}` in `.chameleon.yml`, which is what `init` writes. Keep it out of anything an AI agent can read, unless you intend it to have those credentials.
 
-✅ **Schema tampering**
-- Hashes detect file modifications
-- Integrity check runs on every operation
+## What to commit and what to ignore
 
-✅ **Unauthorized schema changes**
-- Mode enforcement blocks operations
-- Password required for mode upgrades
+`init` writes `.chameleon/.gitignore`:
 
-✅ **Schema bypass attacks**
-- Application code cannot load arbitrary schemas
-- Vault is the only trusted source
+- **Ignored:** `state/`, `journal/`, `backups/` and `vault/mode_auth.json`.
+- **Commit:** `.chameleon.yml`, `schemas/`, and `.chameleon/vault/` (`manifest.json`, `mode.json`, `integrity.log`, `versions/`, `hashes/`).
 
-✅ **Privilege escalation**
-- Mode upgrades require password
-- All escalations logged
+Committing the vault is what gives you a history that other people can review: review changes to `.chameleon/vault/` in pull requests, and run `chameleon verify` in CI. Without version control, nobody but you can tell that the vault was replaced as a whole.
 
-✅ **Audit trail tampering**
-- integrity.log is append-only
-- Deletion/modification detected by monitoring
+## Recommendations
 
----
+1. Use PostgreSQL roles for what must be enforced: a role that can only read for the application, a different one for migrations.
+2. Keep production at `readonly` and change the mode through a reviewed process.
+3. Set a mode password. Do not store it in files that are committed. In CI, pass `CHAMELEON_MODE_PASSWORD` as a masked secret, not on the command line.
+4. Run `chameleon verify` in CI and treat exit code `5` as a failure.
+5. Commit the vault and review its diffs.
+6. Take a `pg_dump` before you apply a migration.
+7. Restrict the permissions of `.chameleon/` on shared machines.
 
-### What ChameleonDB Does NOT Protect Against
+## If `verify` fails
 
-❌ **Root/admin access**
-- OS-level root can modify anything
-- Solution: Use OS access controls (sudoers, SELinux)
-
-❌ **Database compromise**
-- ChameleonDB doesn't secure the database itself
-- Solution: Use database security (SSL, auth, encryption at rest)
-
-❌ **Memory attacks**
-- Passwords in memory during operation
-- Solution: Use memory protection (ASLR, DEP)
-
-❌ **Social engineering**
-- User gives away password
-- Solution: Security training, MFA for production
-
----
-
-## Best Practices
-
-### 1. File Permissions
-
-```bash
-# Set once after init
-chmod 700 .chameleon/
-chmod 600 .chameleon/vault/auth/mode.key
-```
-
-### 2. Password Management
-
-```bash
-# Set strong password
-chameleon config auth set-password
-
-# Use environment variable for CI/CD
-export CHAMELEON_MODE_PASSWORD="strong-password"
-```
-
-### 3. Mode Strategy
-
-```
-Development:  standard (controlled changes)
-Staging:      readonly (verify before prod)
-Production:   readonly (locked)
-Maintenance:  privileged (temporary, logged)
-Emergency:    emergency (rare, fully audited)
-```
-
-### 4. Git Strategy
-
-**DO commit:**
-```gitignore
-✅ .chameleon.yml (no secrets)
-✅ vault/manifest.json (public metadata)
-✅ schemas/*.cham (source schemas)
-```
-
-**DON'T commit:**
-```gitignore
-❌ vault/auth/ (passwords)
-❌ .env (secrets)
-❌ state/schema.merged.cham (generated)
-```
-
-### 5. Secrets Management
-
-**Never in config files:**
-```yaml
-# ❌ BAD
-database:
-  password: "hardcoded123"
-
-# ✅ GOOD
-database:
-  connection_string: "${DATABASE_URL}"
-```
-
-**Use environment variables:**
-```bash
-export DATABASE_URL="postgresql://user:pass@host:5432/db"
-```
-
----
-
-## Configuration Security
-
-### .chameleon.yml
-
-```yaml
-# No secrets in this file!
-database:
-  connection_string: "${DATABASE_URL}"  # ← From env
-
-security:
-  directory_permissions: "0700"
-  verify_on_startup: true
-  log_mode_changes: true
-
-paranoia:
-  mode: readonly
-  require_password: true
-```
-
-### Environment Variables
-
-```bash
-# .env (gitignored)
-DATABASE_URL=postgresql://user:pass@host:5432/db
-CHAMELEON_MODE_PASSWORD=strong-password
-```
-
-Load with:
-```bash
-export $(cat .env | xargs)
-```
-
----
-
-## Compliance
-
-### Audit Requirements
-
-ChameleonDB provides:
-- ✅ Complete audit trail (who, what, when)
-- ✅ Tamper detection (hash verification)
-- ✅ Access control (mode enforcement)
-- ✅ Non-repudiation (all actions logged)
-
-**View audit trail:**
-```bash
-# Integrity log
-cat .chameleon/vault/integrity.log
-
-# Journal
-chameleon journal last 100
-
-# Schema history
-chameleon journal schema
-```
-
----
-
-## Security Checklist
-
-Before deploying to production:
-
-```
-Security Configuration:
-[ ] File permissions set (700 for .chameleon/)
-[ ] Mode password configured
-[ ] Mode set to readonly
-[ ] DATABASE_URL in environment (not config)
-[ ] .env file gitignored
-
-Verification:
-[ ] chameleon verify passes
-[ ] No secrets in .chameleon.yml
-[ ] Audit logs working
-[ ] Mode upgrades require password
-
-Monitoring:
-[ ] integrity.log monitored for violations
-[ ] journal reviewed regularly
-[ ] Unexpected mode changes alerted
-```
-
----
-
-## Incident Response
-
-### Integrity Violation Detected
-
-```bash
-$ chameleon verify
-❌ INTEGRITY VIOLATION
-   v001.json: hash mismatch
-
-# Response steps:
-1. Stop all migrations immediately
-2. Review integrity.log for tampering
-3. Restore from backup if available
-4. Investigate access logs
-5. Rotate passwords
-6. Document incident
-```
-
-### Unauthorized Mode Change
-
-```bash
-# Check journal
-$ chameleon journal last 50 | grep mode
-
-# If unauthorized:
-1. Change mode password immediately
-2. Review who has access
-3. Audit recent schema changes
-4. Check for unexpected migrations
-```
-
----
-
-## Summary
-
-ChameleonDB security model:
-- ✅ Multi-layered defense (OS + vault + modes + audit)
-- ✅ Tamper detection (SHA256 hashing)
-- ✅ Access control (password-protected modes)
-- ✅ Complete audit trail (append-only logs)
-- ✅ Fail-safe defaults (readonly mode)
-
-**Security is not optional** — it's built into the core design.
+1. Do not run `migrate`. Read which version failed.
+2. Compare with version control: `git log -p .chameleon/vault/`.
+3. Restore the vault files from version control or from your own backup. ChameleonDB has no backup of the vault and cannot repair it.
+4. Run `chameleon verify` again.
+5. If the change was not made by someone you know, treat the machine and the credentials as suspect: that decision is yours; the tool cannot make it.

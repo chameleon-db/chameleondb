@@ -6,7 +6,7 @@
 
 ![System Overview diagram](../diagrams/system_overview.png)
 
-ChameleonDB is a **schema-governed database platform** with explicit integrity guarantees. Unlike traditional databases that treat schema evolution informally, ChameleonDB governs schemas at runtime through versioning, cryptographic integrity, and explicit operational modes.
+ChameleonDB keeps your schema in `.cham` files, generates migrations and queries for PostgreSQL from it, and records each schema version locally with hashes that detect unexpected changes. Operational modes make the CLI refuse to apply a migration by mistake. These are local guards, not access control; see [SECURITY.md](SECURITY.md) for what they do and do not cover.
 
 ---
 
@@ -21,18 +21,18 @@ ChameleonDB is a **schema-governed database platform** with explicit integrity g
 └─────────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────────┐
-│  Security Layer                             │
+│  Guards                                     │
 │  - Integrity Modes (readonly/standard/...)  │
-│  - Password-protected upgrades              │
-│  - Mode enforcement                         │
+│  - Mode password for raising the mode       │
+│  - Checked by the CLI, not a barrier        │
 └─────────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────────┐
 │  Schema Vault                               │
 │  - Versioned schemas (v001, v002, ...)      │
-│  - SHA256 integrity verification           │
-│  - Immutable snapshots                      │
-│  - Append-only audit log                    │
+│  - SHA256 hash and schema digest per version│
+│  - Snapshots (changes are detected)         │
+│  - Plain-text event log                     │
 └─────────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────────┐
@@ -75,15 +75,15 @@ Rule-based optimization for query execution plans. Deterministic, no ML in v1.x.
 
 ### 2. Schema Vault
 
-**Purpose:** Immutable, versioned schema storage with integrity guarantees.
+**Purpose:** Local, versioned schema storage. Changes made to its files outside the tool are detected; they are not prevented.
 
 **Structure:**
 ```
 .chameleon/vault/
 ├── manifest.json       # Current version + history
-├── integrity.log       # Append-only audit trail
+├── integrity.log       # Plain-text event log (appended by the CLI)
 ├── versions/
-│   ├── v001.json      # Immutable schema snapshot
+│   ├── v001.json      # Schema snapshot
 │   └── v002.json
 └── hashes/
     ├── v001.hash      # SHA256 verification
@@ -93,15 +93,15 @@ Rule-based optimization for query execution plans. Deterministic, no ML in v1.x.
 **Features:**
 - ✅ Automatic version registration on every migration
 - ✅ SHA256 hash verification before every operation
-- ✅ Tamper detection (if hash mismatch → abort)
+- ✅ Detection of changed snapshots (a hash mismatch stops the command)
 - ✅ Lineage tracking (parent versions)
-- ✅ Complete audit trail (who, what, when)
+- ✅ Event log of what the CLI did, with times. It is a plain file: it can be edited, and it is not a compliance record
 
 **Workflow:**
 ```
 1. User modifies schema.cham
 2. chameleon migrate detects changes
-3. Compute SHA256 hash
+3. Compute the schema digest and the SHA256 hash of the snapshot
 4. Register as v002 (parent: v001)
 5. Save snapshot to vault/versions/v002.json
 6. Save hash to vault/hashes/v002.hash
@@ -116,20 +116,20 @@ Rule-based optimization for query execution plans. Deterministic, no ML in v1.x.
 
 ### 3. Integrity Modes
 
-**Purpose:** Ring-based access control for schema governance.
+**Purpose:** Guards that make the CLI refuse schema changes by mistake. A mode is not access control.
 
 | Mode | Ring | Use Case | Schema Changes |
 |------|------|----------|----------------|
 | **readonly** | R3 | Production (default) | ❌ Blocked |
 | **standard** | R2 | Development teams | ✅ Controlled |
-| **privileged** | R1 | DBAs | ✅ Direct (logged) |
-| **emergency** | R0 | Incident recovery | ✅ No checks (audited) |
+| **privileged** | R1 | DBAs | ✅ Same as `standard` today |
+| **emergency** | R0 | Incident recovery | ✅ Same as `standard` today |
 
 **Mode Enforcement:**
-- Application code checks mode before operations
-- Mode upgrades require password authentication
+- The CLI checks the mode before `migrate` and `introspect`; queries and mutations through the Go API do not read it
+- Raising the mode asks for the mode password
 - Downgrades don't require password
-- All mode changes logged
+- Mode changes are written to the event log
 
 **Password Protection:**
 ```bash
@@ -151,20 +151,16 @@ chameleon config set mode=readonly
 ### 4. Go Runtime (`chameleon`)
 
 **Engine**  
-Entry point for Go applications. Loads schemas from vault, verifies integrity, enforces modes, and exposes public API.
+Entry point for Go applications. `NewEngine` verifies the vault, loads the merged schema and exposes the public API. It does not read the mode on queries or mutations.
 
-**Key change in v1.0:**
 ```go
-// ❌ OLD (insecure - bypasses vault)
-eng := engine.NewEngine()
-eng.LoadSchemaFromFile("any.cham")
-
-// ✅ NEW (secure - vault-enforced)
 eng, err := engine.NewEngine()
-// ↑ Loads ONLY from .chameleon/state/schema.merged.cham
-// ↑ Verifies integrity automatically
-// ↑ Enforces mode restrictions
+// Verifies the vault (snapshot hashes and mode consistency).
+// Loads the schema from .chameleon/state/schema.merged.cham;
+// it does not compare that file with the vault.
 ```
+
+`NewEngineForCLI` and `LoadSchemaFromString` are exported for the CLI and for tests. They are not a barrier: a Go program can call them.
 
 **Query Executor**  
 Translates validated queries into backend-specific SQL. Handles field projection (`.Select()`), eager loading (`.Include()`), and filters.
@@ -268,12 +264,12 @@ SQL Execution (PostgreSQL)
 
 See [SECURITY.md](SECURITY.md) for complete details.
 
-**Layers:**
-1. **OS Permissions** - File access control (0700)
-2. **Hash Integrity** - SHA256 tamper detection
-3. **Integrity Modes** - Runtime access control
-4. **Vault Enforcement** - No schema bypass
-5. **Audit Trail** - Complete forensics
+**What exists:**
+1. **Hash and digest per version** - detect changes made to the vault files outside the tool
+2. **Integrity modes** - guards in the CLI, with a mode password
+3. **Event log and journal** - plain-text records of what the CLI did
+
+None of them stops someone who can write to the project directory or reach the database. Use PostgreSQL roles and operating-system permissions for enforcement.
 
 ---
 
@@ -302,16 +298,16 @@ See [SECURITY.md](SECURITY.md) for complete details.
 ### Why Schema Vault?
 
 - Treats schemas as first-class artifacts
-- Immutability prevents silent drift
-- Cryptographic integrity (SHA256)
-- Complete audit trail for compliance
+- Changes to recorded versions are detected, which makes silent drift visible
+- SHA256 hashes of the snapshots and a canonical schema digest
+- A local history of what the CLI did
 
 ### Why Integrity Modes?
 
-- Explicit governance (not just config)
-- Runtime enforcement (not optional)
-- Password-protected escalation
-- Compliance-ready out of the box
+- Explicit, visible state instead of an implicit one
+- The CLI refuses a schema change by mistake
+- Raising the mode asks for a password
+- A guard, not access control: the database roles do the enforcing
 
 ---
 
@@ -334,8 +330,8 @@ See [SECURITY.md](SECURITY.md) for complete details.
 |-----------|--------|---------|-------|
 | Parser | ✅ Complete | v1.0 | LALRPOP, all types |
 | Type Checker | ✅ Complete | v1.0 | Relations, constraints, cycles |
-| **Schema Vault** | ✅ Complete | v1.0 | Versioning, hashing, audit |
-| **Integrity Modes** | ✅ Complete | v1.0 | 4 modes, password-protected |
+| **Schema Vault** | ✅ Implemented | v1.0 | Versioning, hashing, digest, event log |
+| **Integrity Modes** | ✅ Implemented | v1.0 | 4 modes (two behave like `standard`), mode password |
 | FFI Layer | ✅ Complete | v1.0 | C ABI bridge |
 | Query Builder | ✅ Complete | v1.0 | Filter, Include, Select |
 | Mutations | ✅ Complete | v1.0 | Insert, Update, Delete |
@@ -424,8 +420,8 @@ ChameleonDB v1.0 provides:
 - ✅ **Schema Vault** - Versioned, hash-verified schemas
 - ✅ **Integrity Modes** - Explicit runtime governance
 - ✅ **Type-safe queries** - Validated before execution
-- ✅ **Complete audit trail** - Who, what, when
-- ✅ **Zero-config security** - Fail-safe defaults
-- ✅ **Production-ready** - 204 tests passing
+- ✅ **Event log** - what the CLI did and when (a plain file, not a compliance record)
+- ✅ **Safe defaults** - the first apply leaves the project in `readonly`
+- ⚠️ **Alpha** - not audited; do not use with untrusted input or for production data
 
 **Philosophy:** Explicit over implicit, safety over convenience, governance over magic.

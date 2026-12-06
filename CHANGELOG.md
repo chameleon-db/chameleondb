@@ -8,6 +8,10 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Changed
+- Security model rewritten (`docs/en/SECURITY.md`): guarantees, threat model, exclusions and known gaps, each tied to tested behavior. `docs/en/architecture.md` and the README no longer claim an "audit trail", tamper-proof storage, vault-enforced loading or compliance. No behavior changes.
+- CLI text: `init` lists `journal/` as "Operation journal" and `backups/` as reserved; `journal --help` no longer says "audit log".
+
 ---
 
 ## [v1.4.0] - 2026-12-05
