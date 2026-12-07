@@ -22,7 +22,7 @@ Dispositions: **keep** (core to the vision), **rework** (keep the name, change b
 | `config get`, `config set key=value` | Local configuration, including the integrity mode | keep | |
 | `config auth set-password` | Set or rotate the admin password for mode upgrades | rework | Depends on [ADR-0006](adr/0006-levels-of-control-and-role-enforcement.md); password hashing to be reviewed |
 | `query [entity]` | Interactive query execution (for testing) | freeze | Data-access scope: [ADR-0007](adr/0007-data-access-layer-scope.md) |
-| `playground-sql`, `playground-sql serve` | Compile SQL from a JSON payload; minimal HTTP server for it | freeze | Developer tool; must bind to loopback and require a token if kept |
+| `playground-sql`, `playground-sql serve` | Compile SQL from a JSON payload; minimal HTTP server for it | freeze | Developer tool. `serve` listens on `127.0.0.1:8090` by default, refuses a non-loopback address unless `--allow-non-loopback` is given, and requires a bearer token on `/compile` (`CHAMELEON_PLAYGROUND_TOKEN`, or one generated at start). No TLS |
 | `uninstall` | Uninstall ChameleonDB | keep | |
 | `version` | Show version | keep | |
 
