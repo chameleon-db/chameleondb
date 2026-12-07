@@ -1,8 +1,8 @@
 pub mod ast;
 pub mod filter;
 
-pub use ast::{Query, IncludePath, OrderByClause, SortDirection};
-pub use filter::{FilterExpr, FilterValue, ComparisonOp, LogicalOp, FieldPath, FilterCondition};
+pub use ast::{IncludePath, OrderByClause, Query, SortDirection};
+pub use filter::{ComparisonOp, FieldPath, FilterCondition, FilterExpr, FilterValue, LogicalOp};
 
 #[cfg(test)]
 mod test_helper;
@@ -12,9 +12,8 @@ mod tests {
     use crate::generate_sql;
 
     use super::test_helper::test_schema;
-   
 
-    use super::*;    
+    use super::*;
 
     // ─── FIELD PATH ───
 
@@ -51,20 +50,19 @@ mod tests {
             FilterValue::String("ana@mail.com".to_string()),
         );
 
-        assert_eq!(filter, FilterExpr::Condition(FilterCondition {
-            field: FieldPath::parse("email"),
-            op: ComparisonOp::Eq,
-            value: FilterValue::String("ana@mail.com".to_string()),
-        }));
+        assert_eq!(
+            filter,
+            FilterExpr::Condition(FilterCondition {
+                field: FieldPath::parse("email"),
+                op: ComparisonOp::Eq,
+                value: FilterValue::String("ana@mail.com".to_string()),
+            })
+        );
     }
 
     #[test]
     fn test_nested_filter() {
-        let filter = FilterExpr::condition(
-            "orders.total",
-            ComparisonOp::Gt,
-            FilterValue::Int(100),
-        );
+        let filter = FilterExpr::condition("orders.total", ComparisonOp::Gt, FilterValue::Int(100));
 
         if let FilterExpr::Condition(cond) = &filter {
             assert!(cond.field.is_nested());
@@ -80,16 +78,36 @@ mod tests {
         let f2 = FilterExpr::condition("age", ComparisonOp::Lte, FilterValue::Int(65));
         let combined = f1.and(f2);
 
-        assert!(matches!(combined, FilterExpr::Binary { op: LogicalOp::And, .. }));
+        assert!(matches!(
+            combined,
+            FilterExpr::Binary {
+                op: LogicalOp::And,
+                ..
+            }
+        ));
     }
 
     #[test]
     fn test_or_filter() {
-        let f1 = FilterExpr::condition("status", ComparisonOp::Eq, FilterValue::String("active".to_string()));
-        let f2 = FilterExpr::condition("status", ComparisonOp::Eq, FilterValue::String("pending".to_string()));
+        let f1 = FilterExpr::condition(
+            "status",
+            ComparisonOp::Eq,
+            FilterValue::String("active".to_string()),
+        );
+        let f2 = FilterExpr::condition(
+            "status",
+            ComparisonOp::Eq,
+            FilterValue::String("pending".to_string()),
+        );
         let combined = f1.or(f2);
 
-        assert!(matches!(combined, FilterExpr::Binary { op: LogicalOp::Or, .. }));
+        assert!(matches!(
+            combined,
+            FilterExpr::Binary {
+                op: LogicalOp::Or,
+                ..
+            }
+        ));
     }
 
     // ─── QUERY BUILDER ───
@@ -106,12 +124,11 @@ mod tests {
 
     #[test]
     fn test_query_with_filter() {
-        let query = Query::new("User")
-            .filter(FilterExpr::condition(
-                "email",
-                ComparisonOp::Eq,
-                FilterValue::String("ana@mail.com".to_string()),
-            ));
+        let query = Query::new("User").filter(FilterExpr::condition(
+            "email",
+            ComparisonOp::Eq,
+            FilterValue::String("ana@mail.com".to_string()),
+        ));
 
         assert_eq!(query.filters.len(), 1);
     }
@@ -119,17 +136,23 @@ mod tests {
     #[test]
     fn test_query_with_multiple_filters() {
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Gte, FilterValue::Int(18)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Lte, FilterValue::Int(65)));
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Gte,
+                FilterValue::Int(18),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Lte,
+                FilterValue::Int(65),
+            ));
 
         assert_eq!(query.filters.len(), 2);
     }
 
     #[test]
     fn test_query_with_include() {
-        let query = Query::new("User")
-            .include("orders")
-            .include("orders.items");
+        let query = Query::new("User").include("orders").include("orders.items");
 
         assert_eq!(query.includes.len(), 2);
         assert_eq!(query.includes[0].path, vec!["orders"]);
@@ -149,9 +172,7 @@ mod tests {
 
     #[test]
     fn test_query_with_limit_offset() {
-        let query = Query::new("User")
-            .limit(10)
-            .offset(20);
+        let query = Query::new("User").limit(10).offset(20);
 
         assert_eq!(query.limit, Some(10));
         assert_eq!(query.offset, Some(20));
@@ -211,11 +232,10 @@ mod tests {
     #[test]
     fn test_select_specific_fields() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .select(vec!["id", "name"]);
+        let query = Query::new("User").select(vec!["id", "name"]);
 
         let result = generate_sql(&query, &schema).unwrap();
-        
+
         // Should only select id and name
         assert!(result.main_query.contains("SELECT \"id\", \"name\""));
         assert!(!result.main_query.contains("email"));
@@ -225,10 +245,10 @@ mod tests {
     #[test]
     fn test_select_all_when_empty() {
         let schema = test_schema();
-        let query = Query::new("User");  // No .select() call
+        let query = Query::new("User"); // No .select() call
 
         let result = generate_sql(&query, &schema).unwrap();
-        
+
         // Should select all fields (backward compatible)
         assert!(result.main_query.contains("SELECT"));
         assert!(result.main_query.contains("id"));

@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use super::filter::FilterExpr;
+use serde::{Deserialize, Serialize};
 
 /// Sort direction
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,7 +55,6 @@ pub struct Query {
 
     // Select fields for projection (e.g., ["name", "email"])
     pub select_fields: Vec<String>,
-
 }
 
 impl Query {

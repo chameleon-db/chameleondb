@@ -106,10 +106,19 @@ fn select_all_and_include_columns_are_stable() {
 fn select_all_columns_are_documented_order() {
     // The primary key first, then alphabetical by name.
     let schema = parse_schema(SCHEMA).unwrap();
-    let sql = generate_sql(&Query::new("User"), &schema).unwrap().main_query;
+    let sql = generate_sql(&Query::new("User"), &schema)
+        .unwrap()
+        .main_query;
     let columns = [
-        "\"id\"", "\"active\"", "\"age\"", "\"bio\"", "\"city\"", "\"created_at\"",
-        "\"email\"", "\"name\"", "\"score\"",
+        "\"id\"",
+        "\"active\"",
+        "\"age\"",
+        "\"bio\"",
+        "\"city\"",
+        "\"created_at\"",
+        "\"email\"",
+        "\"name\"",
+        "\"score\"",
     ];
     let mut at = 0;
     for column in columns {

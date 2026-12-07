@@ -78,7 +78,6 @@ impl fmt::Display for ChameleonError {
     }
 }
 
-
 impl std::error::Error for ChameleonError {}
 
 /// Convert from LALRPOP parse errors
@@ -88,8 +87,16 @@ const IDENT_TERMINAL: &str = r##"r#"[a-zA-Z_][a-zA-Z0-9_]*"#"##;
 /// Type keywords that the grammar also accepts as names (ADR-0016,
 /// decision 9).
 const CONTEXTUAL_KEYWORDS: &[&str] = &[
-    "\"bool\"", "\"date\"", "\"decimal\"", "\"float\"", "\"int\"", "\"json\"",
-    "\"string\"", "\"timestamp\"", "\"uuid\"", "\"vector\"",
+    "\"bool\"",
+    "\"date\"",
+    "\"decimal\"",
+    "\"float\"",
+    "\"int\"",
+    "\"json\"",
+    "\"string\"",
+    "\"timestamp\"",
+    "\"uuid\"",
+    "\"vector\"",
 ];
 
 /// Where a name is expected, the type keywords are names too; listing them
@@ -97,8 +104,8 @@ const CONTEXTUAL_KEYWORDS: &[&str] = &[
 /// type may follow (after ":" or "["), "[" is expected as well, and the
 /// keywords are kept because there they are types.
 fn without_redundant_keywords(expected: Vec<String>) -> Vec<String> {
-    let name_position = expected.iter().any(|e| e == IDENT_TERMINAL)
-        && !expected.iter().any(|e| e == "\"[\"");
+    let name_position =
+        expected.iter().any(|e| e == IDENT_TERMINAL) && !expected.iter().any(|e| e == "\"[\"");
     if !name_position {
         return expected;
     }
@@ -116,58 +123,63 @@ pub struct GrammarError {
     pub location: usize,
 }
 
-impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, GrammarError>> for ChameleonError {
-    fn from(err: lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token, GrammarError>) -> Self {
+impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, GrammarError>>
+    for ChameleonError
+{
+    fn from(
+        err: lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token, GrammarError>,
+    ) -> Self {
         use lalrpop_util::ParseError;
-        
+
         match err {
             ParseError::InvalidToken { location } => {
-                ChameleonError::ParseError(
-                    ParseErrorDetail::new(
-                        "Invalid token".to_string(),
-                        1, // We'll improve this
-                        location + 1,
-                    )
-                )
+                ChameleonError::ParseError(ParseErrorDetail::new(
+                    "Invalid token".to_string(),
+                    1, // We'll improve this
+                    location + 1,
+                ))
             }
             ParseError::UnrecognizedEof { location, expected } => {
                 let expected = without_redundant_keywords(expected);
                 let message = if expected.is_empty() {
                     "Unexpected end of file".to_string()
                 } else {
-                    format!("Unexpected end of file, expected one of: {}", expected.join(", "))
+                    format!(
+                        "Unexpected end of file, expected one of: {}",
+                        expected.join(", ")
+                    )
                 };
                 ChameleonError::ParseError(
                     ParseErrorDetail::new(message, 1, location + 1)
-                        .with_suggestion("Check if you're missing a closing brace }".to_string())
+                        .with_suggestion("Check if you're missing a closing brace }".to_string()),
                 )
             }
             ParseError::UnrecognizedToken { token, expected } => {
                 let expected = without_redundant_keywords(expected);
                 let (start, tok, _end) = token;
                 let token_str = format!("{:?}", tok);
-                
+
                 let message = if expected.is_empty() {
                     format!("Unexpected token: {}", token_str)
                 } else {
-                    format!("Unexpected token: {}, expected one of: {}", 
-                        token_str, expected.join(", "))
+                    format!(
+                        "Unexpected token: {}, expected one of: {}",
+                        token_str,
+                        expected.join(", ")
+                    )
                 };
-                
+
                 ChameleonError::ParseError(
-                    ParseErrorDetail::new(message, 1, start + 1)
-                        .with_token(token_str)
+                    ParseErrorDetail::new(message, 1, start + 1).with_token(token_str),
                 )
             }
             ParseError::ExtraToken { token } => {
                 let (start, tok, _end) = token;
-                ChameleonError::ParseError(
-                    ParseErrorDetail::new(
-                        format!("Extra unexpected token: {:?}", tok),
-                        1,
-                        start + 1,
-                    )
-                )
+                ChameleonError::ParseError(ParseErrorDetail::new(
+                    format!("Extra unexpected token: {:?}", tok),
+                    1,
+                    start + 1,
+                ))
             }
             ParseError::User { error } => ChameleonError::ParseError(ParseErrorDetail::new(
                 error.message.to_string(),

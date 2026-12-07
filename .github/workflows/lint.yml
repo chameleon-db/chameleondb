@@ -1,0 +1,122 @@
+name: Lint and audit
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# Required checks: "Rust clippy" and "Go lint". They fail the run when they find a problem.
+# Non-blocking checks: "Rust format (non-blocking)" and "Dependency audit (non-blocking)".
+# They report, but never fail the run. Do not add them to branch protection.
+jobs:
+  rust-clippy:
+    name: Rust clippy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Clippy (default-deny lints are errors)
+        working-directory: chameleon-core
+        run: cargo clippy --all-targets
+
+  rust-format:
+    name: Rust format (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: cargo fmt --check
+        working-directory: chameleon-core
+        run: cargo fmt --check
+
+  go-lint:
+    name: Go lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Rust shared library (go vet needs the cgo header and library)
+        working-directory: chameleon-core
+        run: |
+          cargo build
+          mkdir -p ../chameleon/lib
+          cp target/debug/libchameleon.so ../chameleon/lib/
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: chameleon/go.mod
+
+      - name: gofmt
+        working-directory: chameleon
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        working-directory: chameleon
+        env:
+          CGO_ENABLED: "1"
+          CGO_LDFLAGS: "-L${{ github.workspace }}/chameleon/lib -lchameleon"
+          CGO_CFLAGS: "-I${{ github.workspace }}/chameleon-core/include"
+          LD_LIBRARY_PATH: "${{ github.workspace }}/chameleon/lib"
+        run: go vet ./...
+
+  dependency-audit:
+    name: Dependency audit (non-blocking)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: cargo audit
+        working-directory: chameleon-core
+        run: cargo audit
+
+      - name: Set up Go
+        if: ${{ !cancelled() }}
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: chameleon/go.mod
+
+      - name: govulncheck
+        if: ${{ !cancelled() }}
+        working-directory: chameleon
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...

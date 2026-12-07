@@ -1,5 +1,5 @@
-use crate::ast::{BelongsToKeyError, RelationKind, Schema};
 use super::errors::TypeCheckError;
+use crate::ast::{BelongsToKeyError, RelationKind, Schema};
 
 /// Validates all relations in the schema
 pub fn check_relations(schema: &Schema) -> Vec<TypeCheckError> {
@@ -20,7 +20,7 @@ pub fn check_relations(schema: &Schema) -> Vec<TypeCheckError> {
             // 2. Foreign key exists in target entity
             if let Some(fk) = &relation.foreign_key {
                 let target_entity = schema.get_entity(&relation.target_entity).unwrap();
-                
+
                 if !target_entity.fields.contains_key(fk) {
                     errors.push(TypeCheckError::InvalidForeignKey {
                         entity: entity.name.clone(),
@@ -142,14 +142,14 @@ fn dfs(
 ) -> Option<Vec<String>> {
     visited.push(current.to_string());
     in_stack.push(current.to_string());
-    
+
     if let Some(entity) = schema.get_entity(current) {
         for relation in entity.sorted_relations() {
             // BelongsTo is just the inverse side of a relation, skip it
             if relation.kind == RelationKind::BelongsTo {
                 continue;
             }
-            
+
             let target = &relation.target_entity;
 
             // A self-reference (e.g. Category.children) is a tree, not a cycle
@@ -169,7 +169,7 @@ fn dfs(
             }
         }
     }
-    
+
     in_stack.pop();
     None
 }

@@ -68,7 +68,7 @@ pub struct Relation {
     pub kind: RelationKind,
     pub target_entity: String,
     pub foreign_key: Option<String>,
-    pub through: Option<String>,  // para many_to_many
+    pub through: Option<String>, // para many_to_many
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,11 +96,11 @@ pub enum FieldModifier {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum BackendAnnotation {
-    OLTP,                           // default, implícito
-    Cache,                          // @cache
-    OLAP,                           // @olap
-    Vector,                         // @vector
-    ML,                             // @ml (futuro)
+    OLTP,   // default, implícito
+    Cache,  // @cache
+    OLAP,   // @olap
+    Vector, // @vector
+    ML,     // @ml (futuro)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -109,7 +109,7 @@ pub struct BackendCapabilities {
     pub annotation: BackendAnnotation,
     pub supports_transactions: bool,
     pub supports_relations: bool,
-    pub fallback: Option<BackendAnnotation>,  // ej: @cache fallback a OLTP
+    pub fallback: Option<BackendAnnotation>, // ej: @cache fallback a OLTP
 }
 
 impl Schema {
@@ -141,7 +141,11 @@ impl Schema {
     /// 3. a field named `<relation>_id` on `entity`.
     ///
     /// With several has-many relations pointing back, `<relation>_id` breaks the tie.
-    pub fn belongs_to_key(&self, entity: &Entity, relation: &Relation) -> Result<String, BelongsToKeyError> {
+    pub fn belongs_to_key(
+        &self,
+        entity: &Entity,
+        relation: &Relation,
+    ) -> Result<String, BelongsToKeyError> {
         if let Some(fk) = &relation.foreign_key {
             return Ok(fk.clone());
         }
@@ -187,7 +191,7 @@ impl Entity {
             relations: HashMap::new(),
         }
     }
-    
+
     /// Fields in the one order every generator and listing uses: the primary
     /// key first, then alphabetical by name. `fields` is a HashMap, so nothing
     /// may iterate it directly where the order reaches an output.
@@ -211,7 +215,7 @@ impl Entity {
     pub fn add_field(&mut self, field: Field) {
         self.fields.insert(field.name.clone(), field);
     }
-    
+
     pub fn add_relation(&mut self, relation: Relation) {
         self.relations.insert(relation.name.clone(), relation);
     }

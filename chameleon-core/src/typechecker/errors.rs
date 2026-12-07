@@ -19,10 +19,7 @@ pub enum TypeCheckError {
     },
 
     #[error("HasMany relation '{relation}' in '{entity}' requires a 'via' foreign key")]
-    MissingForeignKey {
-        entity: String,
-        relation: String,
-    },
+    MissingForeignKey { entity: String, relation: String },
 
     #[error("BelongsTo relation '{relation}' in '{entity}': {reason}")]
     InvalidBelongsTo {
@@ -33,15 +30,10 @@ pub enum TypeCheckError {
 
     // Primary keys
     #[error("Entity '{entity}' has no primary key")]
-    MissingPrimaryKey {
-        entity: String,
-    },
+    MissingPrimaryKey { entity: String },
 
     #[error("Entity '{entity}' has multiple primary keys: {fields:?}")]
-    MultiplePrimaryKeys {
-        entity: String,
-        fields: Vec<String>,
-    },
+    MultiplePrimaryKeys { entity: String, fields: Vec<String> },
 
     // Annotations
     #[error("Field '{field}' in '{entity}' uses @vector but type is '{actual_type}', expected vector(N)")]
@@ -51,26 +43,22 @@ pub enum TypeCheckError {
         actual_type: String,
     },
 
-    #[error("Field '{field}' in '{entity}' is {constraint} and cannot have @{annotation} annotation")]
+    #[error(
+        "Field '{field}' in '{entity}' is {constraint} and cannot have @{annotation} annotation"
+    )]
     AnnotationOnConstrainedField {
         entity: String,
         field: String,
-        constraint: String,  // "primary" or "unique"
+        constraint: String, // "primary" or "unique"
         annotation: String,
     },
 
     // Constraints
     #[error("Field '{field}' in '{entity}' is primary and cannot be nullable")]
-    NullablePrimaryKey {
-        entity: String,
-        field: String,
-    },
+    NullablePrimaryKey { entity: String, field: String },
 
     #[error("Field '{field}' in '{entity}' has vector dimension 0; dimension must be at least 1")]
-    InvalidVectorDimension {
-        entity: String,
-        field: String,
-    },
+    InvalidVectorDimension { entity: String, field: String },
 
     // Foreign keys
     #[error("Relation '{relation}' in '{entity}' uses foreign key '{target}.{foreign_key}' of type '{fk_type}', but '{entity}' has primary key '{pk}' of type '{pk_type}'")]
@@ -93,9 +81,7 @@ pub enum TypeCheckError {
 
     // Circular dependencies
     #[error("Circular dependency detected: {cycle:?}")]
-    CircularDependency {
-        cycle: Vec<String>,
-    },
+    CircularDependency { cycle: Vec<String> },
 
     // Duplicates
     #[error(
@@ -107,9 +93,7 @@ pub enum TypeCheckError {
         second: usize,
     },
 
-    #[error(
-        "Entities '{first}' and '{second}' both map to table '{table}'; rename one of them"
-    )]
+    #[error("Entities '{first}' and '{second}' both map to table '{table}'; rename one of them")]
     TableNameCollision {
         first: String,
         second: String,
@@ -145,12 +129,11 @@ pub enum TypeCheckError {
     },
 
     #[error("Duplicate field name '{field}' in entity '{entity}'")]
-    DuplicateField {
-        entity: String,
-        field: String,
-    },
+    DuplicateField { entity: String, field: String },
 
-    #[error("Field '{field}' in '{entity}' has invalid default '{default}' for type '{field_type}'")]
+    #[error(
+        "Field '{field}' in '{entity}' has invalid default '{default}' for type '{field_type}'"
+    )]
     InvalidDefaultValue {
         entity: String,
         field: String,
@@ -164,6 +147,5 @@ pub enum TypeCheckError {
         field: String,
         field_type: String,
         function: String,
-    }
-
+    },
 }

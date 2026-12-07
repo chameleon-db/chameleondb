@@ -6,7 +6,10 @@ use serde_json::{json, Value};
 /// identifier.
 fn quoted_field(entity: &crate::ast::Entity, field_name: &str) -> Result<String, String> {
     if !entity.fields.contains_key(field_name) {
-        return Err(format!("Unknown field '{}' in entity '{}'", field_name, entity.name));
+        return Err(format!(
+            "Unknown field '{}' in entity '{}'",
+            field_name, entity.name
+        ));
     }
     quote_ident(field_name).ok_or_else(|| "Invalid identifier".to_string())
 }
@@ -287,27 +290,33 @@ mod tests {
 
     // INSERT TESTS
 
-#[test]
-fn test_insert_single_field() {
-    let schema = test_schema();
-    let mutation = serde_json::json!({
-        "type": "insert",
-        "entity": "User",
-        "fields": {
-            "email": "ana@mail.com"
-        }
-    });
+    #[test]
+    fn test_insert_single_field() {
+        let schema = test_schema();
+        let mutation = serde_json::json!({
+            "type": "insert",
+            "entity": "User",
+            "fields": {
+                "email": "ana@mail.com"
+            }
+        });
 
-    let result = generate_mutation_sql(&mutation, &schema);
+        let result = generate_mutation_sql(&mutation, &schema);
 
-    println!("DEBUG: Full result = {}", serde_json::to_string_pretty(&result).unwrap());
-    println!("DEBUG: SQL value = {:?}", result["sql"]);
+        println!(
+            "DEBUG: Full result = {}",
+            serde_json::to_string_pretty(&result).unwrap()
+        );
+        println!("DEBUG: SQL value = {:?}", result["sql"]);
 
-    assert_eq!(result["valid"], true);
-    assert!(result["sql"].as_str().unwrap().contains("INSERT INTO \"users\""));
-    assert!(result["sql"].as_str().unwrap().contains("email"));
-    assert_eq!(result["params"][0], "email");
-}
+        assert_eq!(result["valid"], true);
+        assert!(result["sql"]
+            .as_str()
+            .unwrap()
+            .contains("INSERT INTO \"users\""));
+        assert!(result["sql"].as_str().unwrap().contains("email"));
+        assert_eq!(result["params"][0], "email");
+    }
 
     #[test]
     fn test_insert_multiple_fields() {
@@ -455,7 +464,10 @@ fn test_insert_single_field() {
         let result = generate_mutation_sql(&mutation, &schema);
 
         assert_eq!(result["valid"], false);
-        assert!(result["error"].as_str().unwrap().contains("at least one filter"));
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("at least one filter"));
     }
 
     #[test]
@@ -540,7 +552,10 @@ fn test_insert_single_field() {
         let result = generate_mutation_sql(&mutation, &schema);
 
         assert_eq!(result["valid"], false);
-        assert!(result["error"].as_str().unwrap().contains("at least one filter"));
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("at least one filter"));
     }
 
     #[test]
@@ -585,7 +600,10 @@ fn test_insert_single_field() {
         let result = generate_mutation_sql(&mutation, &schema);
 
         assert_eq!(result["valid"], false);
-        assert!(result["error"].as_str().unwrap().contains("Unknown mutation type"));
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("Unknown mutation type"));
     }
 
     #[test]
@@ -725,13 +743,23 @@ fn test_insert_single_field() {
             let insert = serde_json::json!({
                 "type": "insert", "entity": "User", "fields": { key: "x" }
             });
-            assert_eq!(generate_mutation_sql(&insert, &schema)["valid"], false, "insert {:?}", key);
+            assert_eq!(
+                generate_mutation_sql(&insert, &schema)["valid"],
+                false,
+                "insert {:?}",
+                key
+            );
 
             let update = serde_json::json!({
                 "type": "update", "entity": "User",
                 "filters": {"id": "x"}, "fields": { key: "x" }
             });
-            assert_eq!(generate_mutation_sql(&update, &schema)["valid"], false, "update {:?}", key);
+            assert_eq!(
+                generate_mutation_sql(&update, &schema)["valid"],
+                false,
+                "update {:?}",
+                key
+            );
         }
     }
 
@@ -746,6 +774,9 @@ fn test_insert_single_field() {
         let result = generate_mutation_sql(&mutation, &schema);
 
         assert_eq!(result["valid"], true);
-        assert!(result["sql"].as_str().unwrap().contains("WHERE \"email\"=$1"));
+        assert!(result["sql"]
+            .as_str()
+            .unwrap()
+            .contains("WHERE \"email\"=$1"));
     }
 }

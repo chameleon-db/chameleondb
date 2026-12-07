@@ -9,6 +9,9 @@ and this project adheres to Semantic Versioning (pre-1.0).
 ## [Unreleased]
 
 ### Changed
+- FFI hardening (E1-03): `set_schema_cache` and `generate_mutation_sql` are now `unsafe extern "C"` (same ABI), check for NULL and invalid UTF-8 and return `{"valid":false,...}` instead of dereferencing or panicking; `chameleon_generate_sql` catches panics, no longer unwraps and tolerates a NULL `error_out`; a poisoned schema-cache lock is recovered. `cargo clippy --all-targets` has no errors.
+- CI: new `lint.yml` with required `clippy`, `gofmt` and `go vet`, and non-blocking `cargo fmt --check`, `cargo audit` and `govulncheck` (E1-09).
+- Repository hygiene (E0-01): coverage outputs, `test_sql_output.rs` and three duplicate diagram images are no longer tracked; `.gitignore` covers them.
 - Security model rewritten (`docs/en/SECURITY.md`): guarantees, threat model, exclusions and known gaps, each tied to tested behavior. `docs/en/architecture.md` and the README no longer claim an "audit trail", tamper-proof storage, vault-enforced loading or compliance. No behavior changes.
 - CLI text: `init` lists `journal/` as "Operation journal" and `backups/` as reserved; `journal --help` no longer says "audit log".
 

@@ -2,12 +2,12 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::ptr;
 
-use crate::parser::parse_schema;
 use crate::ast::Schema;
+use crate::parser::parse_schema;
 use crate::ChameleonError;
-use std::sync::Mutex;
 use lazy_static::lazy_static;
 use serde_json::Value;
+use std::sync::Mutex;
 
 lazy_static! {
     static ref CACHED_SCHEMA: Mutex<Option<Schema>> = Mutex::new(None);
@@ -24,7 +24,7 @@ pub enum ChameleonResult {
 }
 
 /// Parse a schema from a string and return JSON representation
-/// 
+///
 /// # Safety
 /// - `input` must be a valid null-terminated C string
 /// - Caller must free the returned string with `chameleon_free_string`
@@ -50,10 +50,10 @@ pub unsafe extern "C" fn chameleon_parse_schema(
     let schema = match parse_schema_caught(input_str) {
         Ok(s) => s,
         Err(e) => {
-            let json = serde_json::to_string(&e)
-                .unwrap_or_else(|_| {
-                    r#"{"kind":"InternalError","data":{"message":"Failed to serialize error"}}"#.to_string()
-                });
+            let json = serde_json::to_string(&e).unwrap_or_else(|_| {
+                r#"{"kind":"InternalError","data":{"message":"Failed to serialize error"}}"#
+                    .to_string()
+            });
             set_error(error_out, &json);
             return ptr::null_mut();
         }
@@ -124,23 +124,24 @@ pub unsafe extern "C" fn chameleon_validate_schema(
 
     match parse_schema_caught(c_str) {
         Ok(schema) => {
-            let result = match std::panic::catch_unwind(|| crate::typechecker::type_check(&schema)) {
+            let result = match std::panic::catch_unwind(|| crate::typechecker::type_check(&schema))
+            {
                 Ok(result) => result,
                 Err(_) => {
                     set_error(error_out, "Internal error while checking the schema");
                     return ChameleonResult::InternalError;
                 }
             };
-            
+
             if result.errors.is_empty() {
                 let result_json = ValidationResultJson {
                     valid: true,
                     errors: vec![],
                 };
-                
+
                 let json = serde_json::to_string(&result_json)
                     .unwrap_or_else(|_| r#"{"valid":true,"errors":[]}"#.to_string());
-                
+
                 match CString::new(json) {
                     Ok(c_str) => {
                         *error_out = c_str.into_raw();
@@ -162,15 +163,15 @@ pub unsafe extern "C" fn chameleon_validate_schema(
                         suggestion: None,
                     });
                 }
-                
+
                 let result_json = ValidationResultJson {
                     valid: false,
                     errors: validation_errors,
                 };
-                
+
                 let json = serde_json::to_string(&result_json)
                     .unwrap_or_else(|_| r#"{"valid":false,"errors":[]}"#.to_string());
-                
+
                 match CString::new(json) {
                     Ok(c_str) => {
                         *error_out = c_str.into_raw();
@@ -206,15 +207,15 @@ pub unsafe extern "C" fn chameleon_validate_schema(
                     });
                 }
             }
-            
+
             let result_json = ValidationResultJson {
                 valid: false,
                 errors: validation_errors,
             };
-            
+
             let json = serde_json::to_string(&result_json)
                 .unwrap_or_else(|_| r#"{"valid":false,"errors":[]}"#.to_string());
-            
+
             match CString::new(json) {
                 Ok(c_str) => {
                     *error_out = c_str.into_raw();
@@ -288,12 +289,31 @@ pub unsafe extern "C" fn chameleon_generate_sql(
         }
     };
 
-    match crate::sql::generate_sql(&query, &schema) {
+    let generated = match std::panic::catch_unwind(|| crate::sql::generate_sql(&query, &schema)) {
+        Ok(g) => g,
+        Err(_) => {
+            set_error(error_out, "Internal error while generating SQL");
+            return ChameleonResult::InternalError;
+        }
+    };
+    match generated {
         Ok(generated) => {
-            let json = serde_json::to_string(&generated).unwrap();
-            let c_str = CString::new(json).unwrap();
-            let ptr = c_str.into_raw();
-            *error_out = ptr;
+            // The SQL is returned through `error_out`; without it there is
+            // nowhere to put it.
+            if error_out.is_null() {
+                return ChameleonResult::InternalError;
+            }
+            let c_str = match serde_json::to_string(&generated)
+                .ok()
+                .and_then(|json| CString::new(json).ok())
+            {
+                Some(c) => c,
+                None => {
+                    set_error(error_out, "Failed to serialize the generated SQL");
+                    return ChameleonResult::InternalError;
+                }
+            };
+            *error_out = c_str.into_raw();
             ChameleonResult::Ok
         }
         Err(e) => {
@@ -330,7 +350,8 @@ pub unsafe extern "C" fn chameleon_generate_migration(
         }
     };
 
-    let generated = std::panic::catch_unwind(|| crate::migration::generator::generate_migration(&schema));
+    let generated =
+        std::panic::catch_unwind(|| crate::migration::generator::generate_migration(&schema));
     let Ok(generated) = generated else {
         set_error(error_out, "Internal error while generating the migration");
         return ChameleonResult::InternalError;
@@ -361,117 +382,134 @@ pub unsafe extern "C" fn chameleon_generate_migration(
 }
 
 /// Set schema cache for efficient batch operations
-/// 
+///
 /// Call this once before batch mutations, then pass NULL for schema_json
 /// in generate_mutation_sql calls to reuse the cached schema
+///
+/// # Safety
+/// - `schema_json` must be NULL or a valid NUL-terminated C string.
+/// - Never returns NULL for valid memory; the result is JSON
+///   `{"valid":true}` or `{"valid":false,"error":"..."}`. Free it with
+///   `chameleon_free_string`.
 #[no_mangle]
-pub extern "C" fn set_schema_cache(schema_json: *const c_char) -> *const c_char {
-    let schema_str = unsafe {
-        CStr::from_ptr(schema_json)
-            .to_str()
-            .unwrap_or("")
-            .to_string()
+pub unsafe extern "C" fn set_schema_cache(schema_json: *const c_char) -> *const c_char {
+    let schema_str = match read_arg(schema_json, "Schema JSON") {
+        Ok(s) => s,
+        Err(message) => return json_result(error_json(&message)),
     };
 
     let schema: Schema = match serde_json::from_str(&schema_str) {
         Ok(s) => s,
-        Err(e) => {
-            let error_json = serde_json::json!({
-                "valid": false,
-                "error": format!("Failed to parse schema: {}", e)
-            });
-            return CString::new(error_json.to_string()).unwrap().into_raw();
-        }
+        Err(e) => return json_result(error_json(&format!("Failed to parse schema: {}", e))),
     };
 
-    let mut cache = CACHED_SCHEMA.lock().unwrap();
-    *cache = Some(schema);
-
-    let result = serde_json::json!({"valid": true});
-    CString::new(result.to_string()).unwrap().into_raw()
+    *lock_cache() = Some(schema);
+    json_result(serde_json::json!({"valid": true}))
 }
 
 /// Clear the schema cache
 /// Call this after batch operations to free memory
 #[no_mangle]
 pub extern "C" fn clear_schema_cache() -> *const c_char {
-    let mut cache = CACHED_SCHEMA.lock().unwrap();
-    *cache = None;
-
-    let result = serde_json::json!({"valid": true});
-    CString::new(result.to_string()).unwrap().into_raw()
+    *lock_cache() = None;
+    json_result(serde_json::json!({"valid": true}))
 }
 
 /// Generate SQL for a mutation operation
-/// 
+///
 /// # Arguments
 /// * `mutation_json` - Mutation spec: {"type":"insert|update|delete","entity":"Entity","fields":{...},"filters":{...}}
 /// * `schema_json` - Schema JSON (pass NULL to use cached schema from set_schema_cache)
-/// 
+///
 /// # Returns
 /// JSON: {"valid":true,"sql":"...","params":[...]} or {"valid":false,"error":"..."}
+///
+/// # Safety
+/// - `mutation_json` must be a valid NUL-terminated C string; NULL or invalid
+///   UTF-8 returns `{"valid":false,...}`.
+/// - `schema_json` must be NULL or a valid NUL-terminated C string.
+/// - Free the result with `chameleon_free_string`.
 #[no_mangle]
-pub extern "C" fn generate_mutation_sql(
+pub unsafe extern "C" fn generate_mutation_sql(
     mutation_json: *const c_char,
     schema_json: *const c_char,
 ) -> *const c_char {
-    let mutation_str = unsafe {
-        CStr::from_ptr(mutation_json)
-            .to_str()
-            .unwrap_or("")
-            .to_string()
+    let mutation_str = match read_arg(mutation_json, "Mutation JSON") {
+        Ok(s) => s,
+        Err(message) => return json_result(error_json(&message)),
     };
 
     let mutation_value: Value = match serde_json::from_str(&mutation_str) {
         Ok(v) => v,
-        Err(e) => {
-            let error_json = serde_json::json!({
-                "valid": false,
-                "error": format!("Invalid mutation JSON: {}", e)
-            });
-            return CString::new(error_json.to_string()).unwrap().into_raw();
-        }
+        Err(e) => return json_result(error_json(&format!("Invalid mutation JSON: {}", e))),
     };
 
     let schema = if schema_json.is_null() {
-        let cache = CACHED_SCHEMA.lock().unwrap();
-        match cache.clone() {
+        match lock_cache().clone() {
             Some(s) => s,
             None => {
-                let error_json = serde_json::json!({
-                    "valid": false,
-                    "error": "No schema provided and cache is empty. Call set_schema_cache() first or pass schema_json."
-                });
-                return CString::new(error_json.to_string()).unwrap().into_raw();
+                return json_result(error_json(
+                    "No schema provided and cache is empty. Call set_schema_cache() first or pass schema_json.",
+                ))
             }
         }
     } else {
-        let schema_str = unsafe {
-            CStr::from_ptr(schema_json)
-                .to_str()
-                .unwrap_or("")
-                .to_string()
+        let schema_str = match read_arg(schema_json, "Schema JSON") {
+            Ok(s) => s,
+            Err(message) => return json_result(error_json(&message)),
         };
-
         let schema: Schema = match serde_json::from_str(&schema_str) {
             Ok(s) => s,
-            Err(e) => {
-                let error_json = serde_json::json!({
-                    "valid": false,
-                    "error": format!("Invalid schema JSON: {}", e)
-                });
-                return CString::new(error_json.to_string()).unwrap().into_raw();
-            }
+            Err(e) => return json_result(error_json(&format!("Invalid schema JSON: {}", e))),
         };
-
-        let mut cache = CACHED_SCHEMA.lock().unwrap();
-        *cache = Some(schema.clone());
-
+        *lock_cache() = Some(schema.clone());
         schema
     };
 
-    let result = crate::mutation::generate_mutation_sql(&mutation_value, &schema);
-    CString::new(result.to_string()).unwrap().into_raw()
+    match std::panic::catch_unwind(|| {
+        crate::mutation::generate_mutation_sql(&mutation_value, &schema)
+    }) {
+        Ok(result) => json_result(result),
+        Err(_) => json_result(error_json("Internal error while generating the mutation")),
+    }
+}
+
+/// Read a C string argument as an owned UTF-8 string.
+///
+/// # Safety
+/// `ptr` must be NULL or a valid NUL-terminated C string.
+unsafe fn read_arg(ptr: *const c_char, what: &str) -> Result<String, String> {
+    if ptr.is_null() {
+        return Err(format!("{} is null", what));
+    }
+    CStr::from_ptr(ptr)
+        .to_str()
+        .map(str::to_owned)
+        .map_err(|e| format!("{} is not valid UTF-8: {}", what, e))
+}
+
+fn error_json(message: &str) -> Value {
+    serde_json::json!({"valid": false, "error": message})
+}
+
+/// Allocate a C string holding `value` as JSON. JSON text never contains a
+/// NUL byte, but if it did the caller still gets a valid error object.
+fn json_result(value: Value) -> *const c_char {
+    let text = value.to_string();
+    match CString::new(text) {
+        Ok(c) => c.into_raw(),
+        Err(_) => CString::new(r#"{"valid":false,"error":"Result contains a NUL byte"}"#)
+            .map(CString::into_raw)
+            .unwrap_or(ptr::null_mut()),
+    }
+}
+
+/// Lock the schema cache. A poisoned lock (a panic while it was held) is
+/// recovered: the cache only holds a schema that is replaced as a whole.
+fn lock_cache() -> std::sync::MutexGuard<'static, Option<Schema>> {
+    CACHED_SCHEMA
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 // HELPER FUNCTION
@@ -642,7 +680,12 @@ mod tests {
             (Some("order_items".to_string()), None)
         );
         let name = CString::new("Person").unwrap();
-        assert_eq!(naming(chameleon_entity_to_table, name.as_ptr()).0.as_deref(), Some("people"));
+        assert_eq!(
+            naming(chameleon_entity_to_table, name.as_ptr())
+                .0
+                .as_deref(),
+            Some("people")
+        );
     }
 
     #[test]
@@ -656,7 +699,11 @@ mod tests {
 
     #[test]
     fn test_naming_ffi_null_input_returns_error() {
-        for f in [chameleon_entity_to_table, chameleon_table_to_entity, chameleon_schema_digest] {
+        for f in [
+            chameleon_entity_to_table,
+            chameleon_table_to_entity,
+            chameleon_schema_digest,
+        ] {
             let (out, err) = naming(f, ptr::null());
             assert!(out.is_none());
             assert_eq!(err.as_deref(), Some("Input string is null"));
@@ -666,7 +713,11 @@ mod tests {
     #[test]
     fn test_naming_ffi_invalid_utf8_returns_error() {
         let bytes: &[u8] = &[b'U', 0xff, 0xfe, 0];
-        for f in [chameleon_entity_to_table, chameleon_table_to_entity, chameleon_schema_digest] {
+        for f in [
+            chameleon_entity_to_table,
+            chameleon_table_to_entity,
+            chameleon_schema_digest,
+        ] {
             let (out, err) = naming(f, bytes.as_ptr() as *const c_char);
             assert!(out.is_none());
             assert_eq!(err.as_deref(), Some("Input is not valid UTF-8"));
@@ -688,7 +739,9 @@ mod tests {
     #[test]
     fn test_schema_digest_ffi_matches_the_core() {
         let source = "entity User {\n    id: uuid primary,\n    email: string unique,\n}\n";
-        let expected = crate::canonical::canonicalize_source(source).unwrap().digest();
+        let expected = crate::canonical::canonicalize_source(source)
+            .unwrap()
+            .digest();
         let input = CString::new(source).unwrap();
         let (out, err) = naming(chameleon_schema_digest, input.as_ptr());
         assert_eq!(err, None);
@@ -696,9 +749,13 @@ mod tests {
         assert!(out.unwrap().starts_with("chm1:sha256:"));
 
         // Formatting and comments do not change the digest.
-        let reformatted = CString::new("// users\nentity User { email: string unique, id: uuid primary, }").unwrap();
+        let reformatted =
+            CString::new("// users\nentity User { email: string unique, id: uuid primary, }")
+                .unwrap();
         assert_eq!(
-            naming(chameleon_schema_digest, reformatted.as_ptr()).0.as_deref(),
+            naming(chameleon_schema_digest, reformatted.as_ptr())
+                .0
+                .as_deref(),
             Some(expected.as_str())
         );
     }
@@ -708,7 +765,10 @@ mod tests {
         for (source, message) in [
             ("entity {", "does not parse"),
             ("entity A { id: uuid primary, b: Missing, }", "not valid"),
-            ("entity A { id: uuid primary, s: string default \"C:\\p\", }", "Unknown escape"),
+            (
+                "entity A { id: uuid primary, s: string default \"C:\\p\", }",
+                "Unknown escape",
+            ),
             ("", ""),
         ] {
             let input = CString::new(source).unwrap();
@@ -759,8 +819,14 @@ mod tests {
             );
 
             let mut out: *mut c_char = ptr::null_mut();
-            assert_eq!(chameleon_generate_migration(json.as_ptr(), &mut out), ChameleonResult::Ok);
-            assert!(CStr::from_ptr(out).to_str().unwrap().contains("DEFAULT 'x'"));
+            assert_eq!(
+                chameleon_generate_migration(json.as_ptr(), &mut out),
+                ChameleonResult::Ok
+            );
+            assert!(CStr::from_ptr(out)
+                .to_str()
+                .unwrap()
+                .contains("DEFAULT 'x'"));
             chameleon_free_string(out);
 
             // A NUL character can reach a default through the JSON escape
@@ -772,7 +838,10 @@ mod tests {
                 chameleon_generate_migration(with_nul.as_ptr(), &mut out),
                 ChameleonResult::InternalError
             );
-            assert_eq!(CStr::from_ptr(out).to_str().unwrap(), "Generated SQL contains a NUL byte");
+            assert_eq!(
+                CStr::from_ptr(out).to_str().unwrap(),
+                "Generated SQL contains a NUL byte"
+            );
             chameleon_free_string(out);
         }
     }
@@ -787,7 +856,10 @@ mod tests {
                 chameleon_generate_migration(json.as_ptr(), &mut out),
                 ChameleonResult::ValidationError
             );
-            assert!(CStr::from_ptr(out).to_str().unwrap().contains("primary key"));
+            assert!(CStr::from_ptr(out)
+                .to_str()
+                .unwrap()
+                .contains("primary key"));
             chameleon_free_string(out);
         }
     }
@@ -871,7 +943,7 @@ mod tests {
             let result = chameleon_validate_schema(input.as_ptr(), &mut error);
 
             assert_eq!(result, ChameleonResult::Ok, "Validation should succeed");
-            
+
             if !error.is_null() {
                 let json_str = CStr::from_ptr(error).to_str().unwrap();
                 assert!(json_str.contains("\"valid\":true"));
@@ -901,7 +973,11 @@ mod tests {
         unsafe {
             let result = chameleon_validate_schema(input.as_ptr(), &mut error);
 
-            assert_eq!(result, ChameleonResult::ValidationError, "Should detect duplicate");
+            assert_eq!(
+                result,
+                ChameleonResult::ValidationError,
+                "Should detect duplicate"
+            );
             assert!(!error.is_null(), "Error message should be set");
 
             let json_str = CStr::from_ptr(error).to_str().unwrap();
@@ -926,5 +1002,91 @@ mod tests {
         unsafe {
             chameleon_free_string(ptr::null_mut());
         }
+    }
+    /// Take a JSON result returned by the cache/mutation functions.
+    unsafe fn take_json(p: *const c_char) -> Value {
+        assert!(!p.is_null(), "result must never be NULL");
+        let text = CStr::from_ptr(p).to_str().unwrap().to_owned();
+        chameleon_free_string(p as *mut c_char);
+        serde_json::from_str(&text).expect("result is JSON")
+    }
+
+    #[test]
+    fn test_set_schema_cache_rejects_bad_input() {
+        let bad_utf8: &[u8] = &[b'{', 0xff, 0xfe, 0];
+        let malformed = CString::new("{not json").unwrap();
+        unsafe {
+            for p in [
+                ptr::null(),
+                bad_utf8.as_ptr() as *const c_char,
+                malformed.as_ptr(),
+            ] {
+                let v = take_json(set_schema_cache(p));
+                assert_eq!(v["valid"], false);
+                assert!(v["error"].as_str().is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn test_generate_mutation_sql_rejects_bad_input() {
+        let bad_utf8: &[u8] = &[b'{', 0xff, 0xfe, 0];
+        let malformed = CString::new("{not json").unwrap();
+        let empty_obj = CString::new("{}").unwrap();
+        unsafe {
+            // NULL mutation, invalid UTF-8, malformed JSON
+            for p in [
+                ptr::null(),
+                bad_utf8.as_ptr() as *const c_char,
+                malformed.as_ptr(),
+            ] {
+                let v = take_json(generate_mutation_sql(p, empty_obj.as_ptr()));
+                assert_eq!(v["valid"], false);
+            }
+            // Malformed and invalid-UTF-8 schema
+            for p in [bad_utf8.as_ptr() as *const c_char, malformed.as_ptr()] {
+                let v = take_json(generate_mutation_sql(empty_obj.as_ptr(), p));
+                assert_eq!(v["valid"], false);
+            }
+        }
+    }
+
+    #[test]
+    fn test_generate_sql_rejects_bad_input_and_null_error_out() {
+        let ok = CString::new("{}").unwrap();
+        let malformed = CString::new("{not json").unwrap();
+        let bad_utf8: &[u8] = &[b'{', 0xff, 0xfe, 0];
+        unsafe {
+            // NULL error_out never crashes, whatever the input.
+            assert_eq!(
+                chameleon_generate_sql(ptr::null(), ok.as_ptr(), ptr::null_mut()),
+                ChameleonResult::InternalError
+            );
+            assert_eq!(
+                chameleon_generate_sql(malformed.as_ptr(), ok.as_ptr(), ptr::null_mut()),
+                ChameleonResult::InternalError
+            );
+            let mut err: *mut c_char = ptr::null_mut();
+            assert_eq!(
+                chameleon_generate_sql(bad_utf8.as_ptr() as *const c_char, ok.as_ptr(), &mut err),
+                ChameleonResult::InternalError
+            );
+            assert!(!err.is_null());
+            chameleon_free_string(err);
+        }
+    }
+
+    #[test]
+    fn test_lock_cache_recovers_from_poisoning() {
+        let _ = std::thread::spawn(|| {
+            let _guard = CACHED_SCHEMA.lock().unwrap();
+            panic!("poison the cache lock");
+        })
+        .join();
+        assert!(CACHED_SCHEMA.is_poisoned());
+        // A poisoned lock must not turn into a panic across the ABI.
+        drop(lock_cache());
+        let v = unsafe { take_json(clear_schema_cache()) };
+        assert_eq!(v["valid"], true);
     }
 }

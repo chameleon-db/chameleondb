@@ -17,32 +17,47 @@ mod tests {
         user.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "email".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: true, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: true,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "name".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "age".to_string(),
             field_type: FieldType::Int,
-            nullable: true, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: true,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "created_at".to_string(),
             field_type: FieldType::Timestamp,
-            nullable: false, unique: false, primary_key: false,
-            default: Some(DefaultValue::Now), backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: Some(DefaultValue::Now),
+            backend: None,
         });
         user.add_relation(Relation {
             name: "orders".to_string(),
@@ -58,26 +73,38 @@ mod tests {
         order.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         order.add_field(Field {
             name: "total".to_string(),
             field_type: FieldType::Decimal,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         order.add_field(Field {
             name: "status".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         order.add_field(Field {
             name: "user_id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         order.add_relation(Relation {
             name: "user".to_string(),
@@ -100,26 +127,38 @@ mod tests {
         item.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         item.add_field(Field {
             name: "quantity".to_string(),
             field_type: FieldType::Int,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         item.add_field(Field {
             name: "price".to_string(),
             field_type: FieldType::Decimal,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         item.add_field(Field {
             name: "order_id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         item.add_relation(Relation {
             name: "order".to_string(),
@@ -142,13 +181,22 @@ mod tests {
         assert_eq!(type_map::to_postgres_type(&FieldType::Int), "BIGINT");
         assert_eq!(type_map::to_postgres_type(&FieldType::Decimal), "NUMERIC");
         assert_eq!(type_map::to_postgres_type(&FieldType::Bool), "BOOLEAN");
-        assert_eq!(type_map::to_postgres_type(&FieldType::Timestamp), "TIMESTAMPTZ");
-        assert_eq!(type_map::to_postgres_type(&FieldType::Float), "DOUBLE PRECISION");
+        assert_eq!(
+            type_map::to_postgres_type(&FieldType::Timestamp),
+            "TIMESTAMPTZ"
+        );
+        assert_eq!(
+            type_map::to_postgres_type(&FieldType::Float),
+            "DOUBLE PRECISION"
+        );
     }
 
     #[test]
     fn test_type_map_vector() {
-        assert_eq!(type_map::to_postgres_type(&FieldType::Vector(384)), "VECTOR(384)");
+        assert_eq!(
+            type_map::to_postgres_type(&FieldType::Vector(384)),
+            "VECTOR(384)"
+        );
     }
 
     #[test]
@@ -168,14 +216,20 @@ mod tests {
         entity.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         entity.add_field(Field {
             name: "email".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: true, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: true,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         schema.add_entity(entity);
 
@@ -194,14 +248,20 @@ mod tests {
         entity.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         entity.add_field(Field {
             name: "age".to_string(),
             field_type: FieldType::Int,
-            nullable: true, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: true,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         schema.add_entity(entity);
 
@@ -219,14 +279,20 @@ mod tests {
         entity.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: Some(DefaultValue::UUIDv4), backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: Some(DefaultValue::UUIDv4),
+            backend: None,
         });
         entity.add_field(Field {
             name: "created_at".to_string(),
             field_type: FieldType::Timestamp,
-            nullable: false, unique: false, primary_key: false,
-            default: Some(DefaultValue::Now), backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: Some(DefaultValue::Now),
+            backend: None,
         });
         schema.add_entity(entity);
 
@@ -244,16 +310,24 @@ mod tests {
         let migration = generate_migration(&schema).unwrap();
 
         // Order should have FK to users
-        let order_stmt = migration.statements.iter()
+        let order_stmt = migration
+            .statements
+            .iter()
             .find(|(name, _)| name == "Order")
             .unwrap();
-        assert!(order_stmt.1.contains("FOREIGN KEY (user_id) REFERENCES users(id)"));
+        assert!(order_stmt
+            .1
+            .contains("FOREIGN KEY (user_id) REFERENCES users(id)"));
 
         // OrderItem should have FK to orders
-        let item_stmt = migration.statements.iter()
+        let item_stmt = migration
+            .statements
+            .iter()
             .find(|(name, _)| name == "OrderItem")
             .unwrap();
-        assert!(item_stmt.1.contains("FOREIGN KEY (order_id) REFERENCES orders(id)"));
+        assert!(item_stmt
+            .1
+            .contains("FOREIGN KEY (order_id) REFERENCES orders(id)"));
     }
 
     // ─── CREATION ORDER ───
@@ -263,7 +337,9 @@ mod tests {
         let schema = test_schema();
         let migration = generate_migration(&schema).unwrap();
 
-        let order: Vec<&str> = migration.statements.iter()
+        let order: Vec<&str> = migration
+            .statements
+            .iter()
             .map(|(name, _)| name.as_str())
             .collect();
 
@@ -273,7 +349,10 @@ mod tests {
         let item_pos = order.iter().position(|&n| n == "OrderItem").unwrap();
 
         assert!(user_pos < order_pos, "User must be created before Order");
-        assert!(order_pos < item_pos, "Order must be created before OrderItem");
+        assert!(
+            order_pos < item_pos,
+            "Order must be created before OrderItem"
+        );
     }
 
     // ─── FULL SCHEMA ───
@@ -289,7 +368,9 @@ mod tests {
         // Full SQL contains all tables
         assert!(migration.sql.contains("CREATE TABLE IF NOT EXISTS users"));
         assert!(migration.sql.contains("CREATE TABLE IF NOT EXISTS orders"));
-        assert!(migration.sql.contains("CREATE TABLE IF NOT EXISTS order_items"));
+        assert!(migration
+            .sql
+            .contains("CREATE TABLE IF NOT EXISTS order_items"));
     }
 
     // ─── ANNOTATIONS DON'T AFFECT DDL ───
@@ -301,20 +382,29 @@ mod tests {
         entity.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         entity.add_field(Field {
             name: "views".to_string(),
             field_type: FieldType::Int,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: Some(BackendAnnotation::Cache),
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: Some(BackendAnnotation::Cache),
         });
         entity.add_field(Field {
             name: "sales".to_string(),
             field_type: FieldType::Decimal,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: Some(BackendAnnotation::OLAP),
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: Some(BackendAnnotation::OLAP),
         });
         schema.add_entity(entity);
 
@@ -379,8 +469,11 @@ mod tests {
             entity.add_field(Field {
                 name: name.to_string(),
                 field_type: FieldType::Int,
-                nullable: false, unique: false, primary_key: pk,
-                default: None, backend: None,
+                nullable: false,
+                unique: false,
+                primary_key: pk,
+                default: None,
+                backend: None,
             });
         }
         schema.add_entity(entity);
@@ -389,7 +482,11 @@ mod tests {
         let id = sql.find("id BIGINT").unwrap();
         let alpha = sql.find("alpha BIGINT").unwrap();
         let zeta = sql.find("zeta BIGINT").unwrap();
-        assert!(id < alpha && alpha < zeta, "unexpected column order:\n{}", sql);
+        assert!(
+            id < alpha && alpha < zeta,
+            "unexpected column order:\n{}",
+            sql
+        );
     }
 
     #[test]

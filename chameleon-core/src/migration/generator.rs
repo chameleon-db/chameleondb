@@ -1,7 +1,7 @@
-use crate::ast::{Schema, Entity, RelationKind};
+use super::type_map::{to_postgres_default, to_postgres_type};
+use crate::ast::{Entity, RelationKind, Schema};
 use crate::canonical::{canonicalize, CanonicalSchema};
 use crate::sql::naming::entity_to_table;
-use super::type_map::{to_postgres_type, to_postgres_default};
 
 /// Create-only migration output
 #[derive(Debug, Clone, PartialEq)]
@@ -49,7 +49,10 @@ pub fn generate_migration(schema: &Schema) -> Result<Migration, MigrationError> 
 }
 
 /// Generate a single CREATE TABLE statement
-fn generate_create_table(entity: &Entity, canonical: &CanonicalSchema) -> Result<String, MigrationError> {
+fn generate_create_table(
+    entity: &Entity,
+    canonical: &CanonicalSchema,
+) -> Result<String, MigrationError> {
     let table_name = entity_to_table(&entity.name);
     let mut columns = Vec::new();
     let mut constraints = Vec::new();
@@ -88,7 +91,12 @@ fn generate_create_table(entity: &Entity, canonical: &CanonicalSchema) -> Result
     // Foreign keys: a has-many relation `Owner.items: [Item] via owner_id`
     // puts a key on Item's table that references Owner's primary key. The
     // canonical table lists them sorted and without duplicates.
-    if let Some(table) = canonical.storage.tables.iter().find(|t| t.name == table_name) {
+    if let Some(table) = canonical
+        .storage
+        .tables
+        .iter()
+        .find(|t| t.name == table_name)
+    {
         for fk in &table.foreign_keys {
             constraints.push(format!(
                 "    FOREIGN KEY ({}) REFERENCES {}({})",
@@ -121,7 +129,13 @@ fn resolve_creation_order(schema: &Schema) -> Result<Vec<String>, MigrationError
 
     for entity in &schema.entities {
         if !visited.contains(&entity.name) {
-            topo_sort(schema, &entity.name, &mut order, &mut visited, &mut in_stack)?;
+            topo_sort(
+                schema,
+                &entity.name,
+                &mut order,
+                &mut visited,
+                &mut in_stack,
+            )?;
         }
     }
 
@@ -180,12 +194,11 @@ pub enum MigrationError {
 impl std::fmt::Display for MigrationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            MigrationError::CircularDependency(name) =>
-                write!(f, "Circular dependency detected at '{}'", name),
-            MigrationError::UnknownEntity(name) =>
-                write!(f, "Unknown entity: '{}'", name),
-            MigrationError::InvalidSchema(reason) =>
-                write!(f, "Invalid schema: {}", reason),
+            MigrationError::CircularDependency(name) => {
+                write!(f, "Circular dependency detected at '{}'", name)
+            }
+            MigrationError::UnknownEntity(name) => write!(f, "Unknown entity: '{}'", name),
+            MigrationError::InvalidSchema(reason) => write!(f, "Invalid schema: {}", reason),
         }
     }
 }
