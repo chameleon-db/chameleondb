@@ -6,7 +6,7 @@
  
 [![License: Apache](https://img.shields.io/badge/license-Apache%20License%202.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Rust](https://img.shields.io/badge/rust-stable-orange.svg)](https://www.rust-lang.org)
-[![Go Version](https://img.shields.io/badge/go-1.25%2B-00ADD8.svg)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/go-1.26%2B-00ADD8.svg)](https://golang.org)
 [![Status](https://img.shields.io/badge/status-alpha-orange)](https://github.com/chameleon-db/chameleondb)
 [![codecov](https://codecov.io/github/chameleon-db/chameleondb/branch/main/graph/badge.svg)](https://codecov.io/github/chameleon-db/chameleondb)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16484/badge)](https://www.bestpractices.dev/projects/16484)
@@ -54,7 +54,7 @@ That direction is a plan, not a description of the current code. Read the [produ
 ### Prerequisites
 
 - PostgreSQL. Integration tests run against PostgreSQL 16; other versions are not yet verified. `default uuid()` uses `gen_random_uuid()`, which needs PostgreSQL 13 or newer (or the `pgcrypto` extension on older versions).
-- To build from source: Go 1.25.6 or newer, a stable Rust toolchain, a C compiler and `make`.
+- To build from source: Go 1.26.11 or newer, a stable Rust toolchain, a C compiler and `make`.
 
 ### Install (Linux and macOS)
 

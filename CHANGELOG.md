@@ -10,6 +10,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ### Changed
 - Updated dependencies and Go toolchain to versions without known reachable findings at 2026-12-06.
+- **Minimum Go version is now 1.26.11** (was 1.25.6) to build from source or use the Go library. The Go 1.25 series has no release that fixes every standard-library advisory reported by `govulncheck`; release binaries are built with Go 1.26.11. `pgx/v5` is v5.9.2 and `golang.org/x/text` is v0.41.0. With pgx 5.9, a zero-valued `ConnectorConfig` with an empty user now uses the operating-system user; the CLI and configuration paths still default to `postgres`.
 - FFI hardening (E1-03): `set_schema_cache` and `generate_mutation_sql` are now `unsafe extern "C"` (same ABI), check for NULL and invalid UTF-8 and return `{"valid":false,...}` instead of dereferencing or panicking; `chameleon_generate_sql` catches panics, no longer unwraps and tolerates a NULL `error_out`; a poisoned schema-cache lock is recovered. `cargo clippy --all-targets` has no errors.
 - CI: new `lint.yml` with required `clippy`, `gofmt` and `go vet`, and non-blocking `cargo fmt --check`, `cargo audit` and `govulncheck` (E1-09).
 - Repository hygiene (E0-01): coverage outputs, `test_sql_output.rs` and three duplicate diagram images are no longer tracked; `.gitignore` covers them.

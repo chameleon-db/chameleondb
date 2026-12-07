@@ -27,7 +27,7 @@ The Go code calls the Rust core through cgo. The Rust library must be built befo
 | Tool | Version | Notes |
 |---|---|---|
 | Rust | stable toolchain | `cargo`, `clippy`. The README badge says 1.75+; the exact minimum is not verified. |
-| Go | 1.25.6 or newer | taken from `chameleon/go.mod` |
+| Go | 1.26.11 or newer | taken from `chameleon/go.mod` |
 | C toolchain | any | needed by cgo |
 | Docker with Compose | recent | integration tests start PostgreSQL 16 through `docker compose` |
 | make | any | |
