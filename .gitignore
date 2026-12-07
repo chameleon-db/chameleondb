@@ -1,2 +1,10 @@
 ## Dev Notes ##
 .dev/
+## Generated and scratch files ##
+*.out
+coverage*.out
+*_cov.out
+lcov.info
+chameleon/lib/
+chameleon-core/target/
+chameleon-core/test_sql_output.rs

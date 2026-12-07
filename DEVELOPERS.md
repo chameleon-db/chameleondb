@@ -121,7 +121,16 @@ cd ../chameleon && gofmt -l . && go vet ./...
 cd .. && make test
 ```
 
-Known state at the last review: clippy reports warnings and a few default-deny errors that are tracked as issues; new code must not add more. `cargo audit` and `govulncheck` are expected to be clean once the dependency-update issue is closed.
+CI (`.github/workflows/lint.yml`) runs these on every pull request:
+
+| Check | Kind | Notes |
+|---|---|---|
+| `Rust clippy` (`cargo clippy --all-targets`) | required | Fails on any error (default-deny lints). Warnings are reported, not yet fatal. |
+| `Go lint` (`gofmt -l`, `go vet ./...`) | required | |
+| `Rust format (non-blocking)` | non-blocking | `cargo fmt --check` does not pass on the current tree; a formatting-only change is pending. |
+| `Dependency audit (non-blocking)` | non-blocking | `cargo audit` and `govulncheck`. Read the result; it does not fail the run yet. |
+
+Tests and coverage run in `coverage.yml`. A non-blocking check must not be added to branch protection. "Required" means that you mark the check as required in the repository's branch protection settings; the workflow alone does not enforce it.
 
 ## Working on the Rust core
 

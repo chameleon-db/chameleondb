@@ -59,6 +59,12 @@ enum ChameleonResult chameleon_generate_migration(const char *schema_json, char 
  *
  * Call this once before batch mutations, then pass NULL for schema_json
  * in generate_mutation_sql calls to reuse the cached schema
+ *
+ * # Safety
+ * - `schema_json` must be NULL or a valid NUL-terminated C string.
+ * - Never returns NULL for valid memory; the result is JSON
+ *   `{"valid":true}` or `{"valid":false,"error":"..."}`. Free it with
+ *   `chameleon_free_string`.
  */
 const char *set_schema_cache(const char *schema_json);
 
@@ -77,6 +83,12 @@ const char *clear_schema_cache(void);
  *
  * # Returns
  * JSON: {"valid":true,"sql":"...","params":[...]} or {"valid":false,"error":"..."}
+ *
+ * # Safety
+ * - `mutation_json` must be a valid NUL-terminated C string; NULL or invalid
+ *   UTF-8 returns `{"valid":false,...}`.
+ * - `schema_json` must be NULL or a valid NUL-terminated C string.
+ * - Free the result with `chameleon_free_string`.
  */
 const char *generate_mutation_sql(const char *mutation_json,
                                   const char *schema_json);
