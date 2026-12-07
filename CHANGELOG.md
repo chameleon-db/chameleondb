@@ -9,6 +9,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 ## [Unreleased]
 
 ### Changed
+- Updated dependencies and Go toolchain to versions without known reachable findings at 2026-12-06.
 - FFI hardening (E1-03): `set_schema_cache` and `generate_mutation_sql` are now `unsafe extern "C"` (same ABI), check for NULL and invalid UTF-8 and return `{"valid":false,...}` instead of dereferencing or panicking; `chameleon_generate_sql` catches panics, no longer unwraps and tolerates a NULL `error_out`; a poisoned schema-cache lock is recovered. `cargo clippy --all-targets` has no errors.
 - CI: new `lint.yml` with required `clippy`, `gofmt` and `go vet`, and non-blocking `cargo fmt --check`, `cargo audit` and `govulncheck` (E1-09).
 - Repository hygiene (E0-01): coverage outputs, `test_sql_output.rs` and three duplicate diagram images are no longer tracked; `.gitignore` covers them.
