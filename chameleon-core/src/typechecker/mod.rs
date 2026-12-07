@@ -1,6 +1,6 @@
+mod constraints;
 pub mod errors;
 mod relations;
-mod constraints;
 
 use crate::ast::Schema;
 use errors::TypeCheckError;
@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, HashMap};
 pub struct TypeCheckResult {
     pub errors: Vec<TypeCheckError>,
 }
-
 
 impl TypeCheckResult {
     /// Returns true if the schema passed all checks
@@ -54,7 +53,8 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
         if indices.len() > 1 {
             // Hay duplicados
             for (pos, &idx) in indices.iter().enumerate() {
-                if pos > 0 {  // Solo reportar a partir del segundo
+                if pos > 0 {
+                    // Solo reportar a partir del segundo
                     errors.push(TypeCheckError::DuplicateEntity {
                         entity: entity_name.clone(),
                         first: indices[0] + 1,
@@ -68,7 +68,7 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
     // ===== FIELDS =====
     for entity in &schema.entities {
         let mut field_names: HashMap<String, Vec<usize>> = HashMap::new();
-        
+
         for (i, field) in entity.sorted_fields().into_iter().enumerate() {
             field_names
                 .entry(field.name.clone())
@@ -177,7 +177,13 @@ mod tests {
     use crate::ast::*;
 
     // Helper para construir schemas en tests
-    fn build_schema(entities: Vec<(&str, Vec<(&str, FieldType, bool, bool, Option<BackendAnnotation>)>, Vec<(&str, RelationKind, &str, Option<&str>)>)>) -> Schema {
+    fn build_schema(
+        entities: Vec<(
+            &str,
+            Vec<(&str, FieldType, bool, bool, Option<BackendAnnotation>)>,
+            Vec<(&str, RelationKind, &str, Option<&str>)>,
+        )>,
+    ) -> Schema {
         let mut schema = Schema::new();
 
         for (name, fields, relations) in entities {
@@ -215,12 +221,14 @@ mod tests {
 
     #[test]
     fn test_valid_simple_schema() {
-        let schema = build_schema(vec![
-            ("User", 
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("email", FieldType::String, false, true, None)],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "User",
+            vec![
+                ("id", FieldType::UUID, true, false, None),
+                ("email", FieldType::String, false, true, None),
+            ],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(result.is_valid(), "{}", result.error_report());
@@ -229,15 +237,23 @@ mod tests {
     #[test]
     fn test_valid_schema_with_relations() {
         let schema = build_schema(vec![
-            ("User",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("email", FieldType::String, false, true, None)],
-                vec![("orders", RelationKind::HasMany, "Order", Some("user_id"))]),
-            ("Order",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("user_id", FieldType::UUID, false, false, None),
-                     ("total", FieldType::Decimal, false, false, None)],
-                vec![("user", RelationKind::BelongsTo, "User", None)]),
+            (
+                "User",
+                vec![
+                    ("id", FieldType::UUID, true, false, None),
+                    ("email", FieldType::String, false, true, None),
+                ],
+                vec![("orders", RelationKind::HasMany, "Order", Some("user_id"))],
+            ),
+            (
+                "Order",
+                vec![
+                    ("id", FieldType::UUID, true, false, None),
+                    ("user_id", FieldType::UUID, false, false, None),
+                    ("total", FieldType::Decimal, false, false, None),
+                ],
+                vec![("user", RelationKind::BelongsTo, "User", None)],
+            ),
         ]);
 
         let result = type_check(&schema);
@@ -247,38 +263,74 @@ mod tests {
     #[test]
     fn test_belongs_to_without_a_resolvable_key_is_rejected() {
         let schema = build_schema(vec![
-            ("User", vec![("id", FieldType::UUID, true, false, None)], vec![]),
-            ("Post",
+            (
+                "User",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![("author", RelationKind::BelongsTo, "User", None)]),
+                vec![],
+            ),
+            (
+                "Post",
+                vec![("id", FieldType::UUID, true, false, None)],
+                vec![("author", RelationKind::BelongsTo, "User", None)],
+            ),
         ]);
 
         let result = type_check(&schema);
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::InvalidBelongsTo { .. })), "{}", result.error_report());
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::InvalidBelongsTo { .. })),
+            "{}",
+            result.error_report()
+        );
     }
 
     #[test]
     fn test_belongs_to_key_type_must_match_target_primary_key() {
         let schema = build_schema(vec![
-            ("User", vec![("id", FieldType::UUID, true, false, None)], vec![]),
-            ("Post",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("author_id", FieldType::Int, false, false, None)],
-                vec![("author", RelationKind::BelongsTo, "User", None)]),
+            (
+                "User",
+                vec![("id", FieldType::UUID, true, false, None)],
+                vec![],
+            ),
+            (
+                "Post",
+                vec![
+                    ("id", FieldType::UUID, true, false, None),
+                    ("author_id", FieldType::Int, false, false, None),
+                ],
+                vec![("author", RelationKind::BelongsTo, "User", None)],
+            ),
         ]);
 
         let result = type_check(&schema);
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::InvalidBelongsTo { .. })), "{}", result.error_report());
+        assert!(
+            result
+                .errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::InvalidBelongsTo { .. })),
+            "{}",
+            result.error_report()
+        );
     }
 
     #[test]
     fn test_belongs_to_key_by_naming_convention_is_accepted() {
         let schema = build_schema(vec![
-            ("User", vec![("id", FieldType::UUID, true, false, None)], vec![]),
-            ("Post",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("author_id", FieldType::UUID, false, false, None)],
-                vec![("author", RelationKind::BelongsTo, "User", None)]),
+            (
+                "User",
+                vec![("id", FieldType::UUID, true, false, None)],
+                vec![],
+            ),
+            (
+                "Post",
+                vec![
+                    ("id", FieldType::UUID, true, false, None),
+                    ("author_id", FieldType::UUID, false, false, None),
+                ],
+                vec![("author", RelationKind::BelongsTo, "User", None)],
+            ),
         ]);
 
         let result = type_check(&schema);
@@ -287,14 +339,34 @@ mod tests {
 
     #[test]
     fn test_valid_annotations() {
-        let schema = build_schema(vec![
-            ("Product",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("views", FieldType::Int, false, false, Some(BackendAnnotation::Cache)),
-                     ("sales", FieldType::Decimal, false, false, Some(BackendAnnotation::OLAP)),
-                     ("embedding", FieldType::Vector(384), false, false, Some(BackendAnnotation::Vector))],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "Product",
+            vec![
+                ("id", FieldType::UUID, true, false, None),
+                (
+                    "views",
+                    FieldType::Int,
+                    false,
+                    false,
+                    Some(BackendAnnotation::Cache),
+                ),
+                (
+                    "sales",
+                    FieldType::Decimal,
+                    false,
+                    false,
+                    Some(BackendAnnotation::OLAP),
+                ),
+                (
+                    "embedding",
+                    FieldType::Vector(384),
+                    false,
+                    false,
+                    Some(BackendAnnotation::Vector),
+                ),
+            ],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(result.is_valid(), "{}", result.error_report());
@@ -304,78 +376,112 @@ mod tests {
 
     #[test]
     fn test_unknown_relation_target() {
-        let schema = build_schema(vec![
-            ("User",
-                vec![("id", FieldType::UUID, true, false, None)],
-                vec![("orders", RelationKind::HasMany, "NonExistent", Some("user_id"))]),
-        ]);
+        let schema = build_schema(vec![(
+            "User",
+            vec![("id", FieldType::UUID, true, false, None)],
+            vec![(
+                "orders",
+                RelationKind::HasMany,
+                "NonExistent",
+                Some("user_id"),
+            )],
+        )]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::UnknownRelationTarget { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::UnknownRelationTarget { .. })));
     }
 
     #[test]
     fn test_invalid_foreign_key() {
         let schema = build_schema(vec![
-            ("User",
+            (
+                "User",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![("orders", RelationKind::HasMany, "Order", Some("wrong_fk"))]),
-            ("Order",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("user_id", FieldType::UUID, false, false, None)],
-                vec![]),
+                vec![("orders", RelationKind::HasMany, "Order", Some("wrong_fk"))],
+            ),
+            (
+                "Order",
+                vec![
+                    ("id", FieldType::UUID, true, false, None),
+                    ("user_id", FieldType::UUID, false, false, None),
+                ],
+                vec![],
+            ),
         ]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::InvalidForeignKey { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::InvalidForeignKey { .. })));
     }
 
     #[test]
     fn test_has_many_missing_foreign_key() {
         let schema = build_schema(vec![
-            ("User",
+            (
+                "User",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![("orders", RelationKind::HasMany, "Order", None)]),
-            ("Order",
+                vec![("orders", RelationKind::HasMany, "Order", None)],
+            ),
+            (
+                "Order",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![]),
+                vec![],
+            ),
         ]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::MissingForeignKey { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::MissingForeignKey { .. })));
     }
 
     // ─── PRIMARY KEY ERRORS ───
 
     #[test]
     fn test_missing_primary_key() {
-        let schema = build_schema(vec![
-            ("User",
-                vec![("id", FieldType::UUID, false, false, None),
-                     ("email", FieldType::String, false, true, None)],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "User",
+            vec![
+                ("id", FieldType::UUID, false, false, None),
+                ("email", FieldType::String, false, true, None),
+            ],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::MissingPrimaryKey { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::MissingPrimaryKey { .. })));
     }
 
     #[test]
     fn test_multiple_primary_keys() {
-        let schema = build_schema(vec![
-            ("User",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("email", FieldType::String, true, false, None)],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "User",
+            vec![
+                ("id", FieldType::UUID, true, false, None),
+                ("email", FieldType::String, true, false, None),
+            ],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::MultiplePrimaryKeys { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::MultiplePrimaryKeys { .. })));
     }
 
     #[test]
@@ -448,7 +554,10 @@ mod tests {
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::InvalidDefaultValue { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::InvalidDefaultValue { .. })));
     }
 
     #[test]
@@ -480,50 +589,84 @@ mod tests {
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::UnsupportedDefaultFunction { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::UnsupportedDefaultFunction { .. })));
     }
 
     // ─── ANNOTATION ERRORS ───
 
     #[test]
     fn test_vector_annotation_on_wrong_type() {
-        let schema = build_schema(vec![
-            ("Product",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("embedding", FieldType::String, false, false, Some(BackendAnnotation::Vector))],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "Product",
+            vec![
+                ("id", FieldType::UUID, true, false, None),
+                (
+                    "embedding",
+                    FieldType::String,
+                    false,
+                    false,
+                    Some(BackendAnnotation::Vector),
+                ),
+            ],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::InvalidVectorAnnotation { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::InvalidVectorAnnotation { .. })));
     }
 
     #[test]
     fn test_annotation_on_primary_key() {
-        let schema = build_schema(vec![
-            ("User",
-                vec![("id", FieldType::UUID, true, false, Some(BackendAnnotation::Cache))],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "User",
+            vec![(
+                "id",
+                FieldType::UUID,
+                true,
+                false,
+                Some(BackendAnnotation::Cache),
+            )],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::AnnotationOnConstrainedField { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::AnnotationOnConstrainedField { .. })));
     }
 
     #[test]
     fn test_annotation_on_unique_field() {
-        let schema = build_schema(vec![
-            ("User",
-                vec![("id", FieldType::UUID, true, false, None),
-                     ("email", FieldType::String, false, true, Some(BackendAnnotation::Cache))],
-                vec![]),
-        ]);
+        let schema = build_schema(vec![(
+            "User",
+            vec![
+                ("id", FieldType::UUID, true, false, None),
+                (
+                    "email",
+                    FieldType::String,
+                    false,
+                    true,
+                    Some(BackendAnnotation::Cache),
+                ),
+            ],
+            vec![],
+        )]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::AnnotationOnConstrainedField { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::AnnotationOnConstrainedField { .. })));
     }
 
     // ─── CIRCULAR DEPENDENCY ───
@@ -531,20 +674,29 @@ mod tests {
     #[test]
     fn test_circular_dependency() {
         let schema = build_schema(vec![
-            ("A",
+            (
+                "A",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![("b", RelationKind::HasOne, "B", None)]),
-            ("B",
+                vec![("b", RelationKind::HasOne, "B", None)],
+            ),
+            (
+                "B",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![("c", RelationKind::HasOne, "C", None)]),
-            ("C",
+                vec![("c", RelationKind::HasOne, "C", None)],
+            ),
+            (
+                "C",
                 vec![("id", FieldType::UUID, true, false, None)],
-                vec![("a", RelationKind::HasOne, "A", None)]),
+                vec![("a", RelationKind::HasOne, "A", None)],
+            ),
         ]);
 
         let result = type_check(&schema);
         assert!(!result.is_valid());
-        assert!(result.errors.iter().any(|e| matches!(e, TypeCheckError::CircularDependency { .. })));
+        assert!(result
+            .errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::CircularDependency { .. })));
     }
 
     // ─── ERROR REPORT ───
@@ -552,16 +704,23 @@ mod tests {
     #[test]
     fn test_error_report_format() {
         let schema = build_schema(vec![
-            ("User",
+            (
+                "User",
                 vec![("email", FieldType::String, false, false, None)], // No primary key
-                vec![("orders", RelationKind::HasMany, "NonExistent", Some("user_id"))]), // Unknown target
+                vec![(
+                    "orders",
+                    RelationKind::HasMany,
+                    "NonExistent",
+                    Some("user_id"),
+                )],
+            ), // Unknown target
         ]);
 
         let result = type_check(&schema);
         let report = result.error_report();
 
         assert!(report.contains("❌"));
-        assert!(report.contains("2"));  // 2 errors
+        assert!(report.contains("2")); // 2 errors
         println!("{}", report);
     }
 
@@ -575,19 +734,27 @@ mod tests {
     #[test]
     fn test_primary_key_cannot_be_nullable() {
         let errors = check_source("entity U {\n    id: uuid primary nullable,\n}\n");
-        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::NullablePrimaryKey { .. })));
+        assert!(errors
+            .iter()
+            .any(|e| matches!(e, TypeCheckError::NullablePrimaryKey { .. })));
     }
 
     #[test]
     fn test_vector_dimension_zero_is_rejected() {
-        let errors = check_source("entity U {\n    id: uuid primary,\n    e: vector(0),\n    f: [vector(0)],\n}\n");
-        let count = errors.iter().filter(|e| matches!(e, TypeCheckError::InvalidVectorDimension { .. })).count();
+        let errors = check_source(
+            "entity U {\n    id: uuid primary,\n    e: vector(0),\n    f: [vector(0)],\n}\n",
+        );
+        let count = errors
+            .iter()
+            .filter(|e| matches!(e, TypeCheckError::InvalidVectorDimension { .. }))
+            .count();
         assert_eq!(count, 2);
     }
 
     #[test]
     fn test_vector_dimension_positive_is_accepted() {
-        let errors = check_source("entity U {\n    id: uuid primary,\n    e: vector(384) @vector,\n}\n");
+        let errors =
+            check_source("entity U {\n    id: uuid primary,\n    e: vector(384) @vector,\n}\n");
         assert!(errors.is_empty(), "{:?}", errors);
     }
 
@@ -596,7 +763,13 @@ mod tests {
         let errors = check_source(
             "entity U {\n    id: uuid primary,\n    os: [O] via u_id,\n}\nentity O {\n    id: uuid primary,\n    u_id: string,\n}\n",
         );
-        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::ForeignKeyTypeMismatch { .. })), "{:?}", errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::ForeignKeyTypeMismatch { .. })),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]
@@ -612,7 +785,13 @@ mod tests {
         let errors = check_source(
             "entity C {\n    code: string primary,\n    os: [O] via c_code,\n}\nentity O {\n    id: uuid primary,\n    c_code: string,\n}\n",
         );
-        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::UnsupportedParentKey { .. })), "{:?}", errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::UnsupportedParentKey { .. })),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]
@@ -630,8 +809,11 @@ mod tests {
         let schema = crate::parse_schema(src).unwrap();
         let migration = crate::generate_migration(&schema).unwrap();
         assert!(
-            migration.sql.contains("FOREIGN KEY (parent_id) REFERENCES categories(id)"),
-            "{}", migration.sql
+            migration
+                .sql
+                .contains("FOREIGN KEY (parent_id) REFERENCES categories(id)"),
+            "{}",
+            migration.sql
         );
     }
 
@@ -640,14 +822,29 @@ mod tests {
         let errors = check_source(
             "entity A {\n    id: uuid primary,\n    bs: [B] via a_id,\n    b_id: uuid,\n}\nentity B {\n    id: uuid primary,\n    a_id: uuid,\n    as_: [A] via b_id,\n}\n",
         );
-        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::CircularDependency { .. })), "{:?}", errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::CircularDependency { .. })),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]
     fn test_uuid_default_on_non_uuid_field_names_the_function() {
-        let errors = check_source("entity U {\n    id: uuid primary,\n    r: string default uuid(),\n}\n");
-        let message = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
-        assert!(message.contains("unsupported default function 'uuid()'"), "{}", message);
+        let errors =
+            check_source("entity U {\n    id: uuid primary,\n    r: string default uuid(),\n}\n");
+        let message = errors
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join(" | ");
+        assert!(
+            message.contains("unsupported default function 'uuid()'"),
+            "{}",
+            message
+        );
     }
 
     #[test]
@@ -664,19 +861,33 @@ mod tests {
         let errors = check_source(
             "entity User {\n    id: uuid primary,\n}\nentity USER {\n    id: uuid primary,\n}\n",
         );
-        let message = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
+        let message = errors
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join(" | ");
         assert!(
             errors.iter().any(|e| matches!(e, TypeCheckError::TableNameCollision { table, .. } if table == "users")),
             "{}",
             message
         );
-        assert!(message.contains("'User' and 'USER' both map to table 'users'"), "{}", message);
+        assert!(
+            message.contains("'User' and 'USER' both map to table 'users'"),
+            "{}",
+            message
+        );
 
         // Pluralisation: Bus -> buses, Buses -> buses.
         let errors = check_source(
             "entity Bus {\n    id: uuid primary,\n}\nentity Buses {\n    id: uuid primary,\n}\n",
         );
-        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::TableNameCollision { .. })), "{:?}", errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::TableNameCollision { .. })),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]
@@ -684,20 +895,38 @@ mod tests {
         let errors = check_source(
             "entity User {\n    id: uuid primary,\n}\nentity User {\n    id: uuid primary,\n}\n",
         );
-        assert!(!errors.iter().any(|e| matches!(e, TypeCheckError::TableNameCollision { .. })), "{:?}", errors);
+        assert!(
+            !errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::TableNameCollision { .. })),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]
     fn test_table_name_longer_than_63_bytes_is_rejected() {
         // 62 letters + "s" = 63 bytes: accepted.
-        let ok = format!("entity {} {{\n    id: uuid primary,\n}}\n", "A".to_string() + &"b".repeat(61));
+        let ok = format!(
+            "entity {} {{\n    id: uuid primary,\n}}\n",
+            "A".to_string() + &"b".repeat(61)
+        );
         assert!(check_source(&ok).is_empty(), "{:?}", check_source(&ok));
         // 63 letters + "s" = 64 bytes: PostgreSQL would truncate it.
-        let long = format!("entity {} {{\n    id: uuid primary,\n}}\n", "A".to_string() + &"b".repeat(62));
+        let long = format!(
+            "entity {} {{\n    id: uuid primary,\n}}\n",
+            "A".to_string() + &"b".repeat(62)
+        );
         let errors = check_source(&long);
-        let message = errors.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
+        let message = errors
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join(" | ");
         assert!(
-            errors.iter().any(|e| matches!(e, TypeCheckError::InvalidTableName { len: 64, .. })),
+            errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::InvalidTableName { len: 64, .. })),
             "{}",
             message
         );
@@ -715,9 +944,18 @@ mod tests {
             errors
         );
 
-        let long = format!("entity User {{\n    id: uuid primary,\n    {}: string,\n}}\n", "f".repeat(64));
+        let long = format!(
+            "entity User {{\n    id: uuid primary,\n    {}: string,\n}}\n",
+            "f".repeat(64)
+        );
         let errors = check_source(&long);
-        assert!(errors.iter().any(|e| matches!(e, TypeCheckError::InvalidColumnName { len: 64, .. })), "{:?}", errors);
+        assert!(
+            errors
+                .iter()
+                .any(|e| matches!(e, TypeCheckError::InvalidColumnName { len: 64, .. })),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]
@@ -726,10 +964,18 @@ mod tests {
             "entity Person {\n    id: uuid primary,\n    addresses: [Address] via person_id,\n}\nentity Address {\n    id: uuid primary,\n    person_id: uuid,\n    person: Person,\n}\nentity Category {\n    id: uuid primary,\n}\n",
         )
         .unwrap();
-        assert!(type_check(&schema).is_valid(), "{}", type_check(&schema).error_report());
+        assert!(
+            type_check(&schema).is_valid(),
+            "{}",
+            type_check(&schema).error_report()
+        );
         let sql = crate::generate_migration(&schema).unwrap().sql;
         for table in ["people", "addresses", "categories"] {
-            assert!(sql.contains(&format!("CREATE TABLE IF NOT EXISTS {} (", table)), "{}", sql);
+            assert!(
+                sql.contains(&format!("CREATE TABLE IF NOT EXISTS {} (", table)),
+                "{}",
+                sql
+            );
         }
         assert!(sql.contains("REFERENCES people(id)"), "{}", sql);
     }
@@ -738,14 +984,26 @@ mod tests {
     #[test]
     fn test_date_and_json_accept_no_default() {
         for ty in ["date", "json"] {
-            for default in ["now()", "uuid()", "\"2026-01-01\"", "\"{}\"", "1", "1.5", "true"] {
-                let src = format!("entity U {{\n    id: uuid primary,\n    v: {} default {},\n}}\n", ty, default);
+            for default in [
+                "now()",
+                "uuid()",
+                "\"2026-01-01\"",
+                "\"{}\"",
+                "1",
+                "1.5",
+                "true",
+            ] {
+                let src = format!(
+                    "entity U {{\n    id: uuid primary,\n    v: {} default {},\n}}\n",
+                    ty, default
+                );
                 let errors = check_source(&src);
                 assert_eq!(errors.len(), 1, "{} default {}: {:?}", ty, default, errors);
                 assert!(
                     matches!(
                         errors[0],
-                        TypeCheckError::InvalidDefaultValue { .. } | TypeCheckError::UnsupportedDefaultFunction { .. }
+                        TypeCheckError::InvalidDefaultValue { .. }
+                            | TypeCheckError::UnsupportedDefaultFunction { .. }
                     ),
                     "{} default {}: {:?}",
                     ty,
@@ -758,14 +1016,38 @@ mod tests {
 
     #[test]
     fn test_now_is_only_allowed_on_timestamp() {
-        assert!(check_source("entity U {\n    id: uuid primary,\n    t: timestamp default now(),\n}\n").is_empty());
+        assert!(check_source(
+            "entity U {\n    id: uuid primary,\n    t: timestamp default now(),\n}\n"
+        )
+        .is_empty());
         for ty in ["date", "int", "string", "json", "bool"] {
-            let src = format!("entity U {{\n    id: uuid primary,\n    v: {} default now(),\n}}\n", ty);
-            let message = check_source(&src).iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" | ");
-            assert!(message.contains("unsupported default function 'now()'"), "{}: {}", ty, message);
+            let src = format!(
+                "entity U {{\n    id: uuid primary,\n    v: {} default now(),\n}}\n",
+                ty
+            );
+            let message = check_source(&src)
+                .iter()
+                .map(|e| e.to_string())
+                .collect::<Vec<_>>()
+                .join(" | ");
+            assert!(
+                message.contains("unsupported default function 'now()'"),
+                "{}: {}",
+                ty,
+                message
+            );
         }
-        let errors = check_source("entity U {\n    id: uuid primary,\n    t: timestamp default \"2026-01-01\",\n}\n");
-        assert!(matches!(errors.as_slice(), [TypeCheckError::InvalidDefaultValue { .. }]), "{:?}", errors);
+        let errors = check_source(
+            "entity U {\n    id: uuid primary,\n    t: timestamp default \"2026-01-01\",\n}\n",
+        );
+        assert!(
+            matches!(
+                errors.as_slice(),
+                [TypeCheckError::InvalidDefaultValue { .. }]
+            ),
+            "{:?}",
+            errors
+        );
     }
 
     #[test]

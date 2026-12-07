@@ -1,16 +1,18 @@
-use crate::ast::{Schema, FieldType, BackendAnnotation, DefaultValue};
 use super::errors::TypeCheckError;
+use crate::ast::{BackendAnnotation, DefaultValue, FieldType, Schema};
 
 /// Validates primary key constraints
 pub fn check_primary_keys(schema: &Schema) -> Vec<TypeCheckError> {
     let mut errors = Vec::new();
-    
+
     for entity in &schema.entities {
-        let primary_keys: Vec<String> = entity.sorted_fields().into_iter()
+        let primary_keys: Vec<String> = entity
+            .sorted_fields()
+            .into_iter()
             .filter(|field| field.primary_key)
             .map(|field| field.name.clone())
             .collect();
-        
+
         match primary_keys.len() {
             0 => errors.push(TypeCheckError::MissingPrimaryKey {
                 entity: entity.name.clone(),
@@ -22,7 +24,7 @@ pub fn check_primary_keys(schema: &Schema) -> Vec<TypeCheckError> {
             }),
         }
     }
-    
+
     errors
 }
 
@@ -65,18 +67,18 @@ pub fn check_annotations(schema: &Schema) -> Vec<TypeCheckError> {
     let mut errors = Vec::new();
 
     for entity in &schema.entities {
-    for field in entity.sorted_fields() {
-        if let Some(annotation) = &field.backend {
-            // 1. @vector solo con tipo vector(N)
-            if *annotation == BackendAnnotation::Vector {
-                if !matches!(field.field_type, FieldType::Vector(_)) {
-                    errors.push(TypeCheckError::InvalidVectorAnnotation {
-                        entity: entity.name.clone(),
-                        field: field.name.clone(),
-                        actual_type: format!("{:?}", field.field_type),
-                    });
+        for field in entity.sorted_fields() {
+            if let Some(annotation) = &field.backend {
+                // 1. @vector solo con tipo vector(N)
+                if *annotation == BackendAnnotation::Vector {
+                    if !matches!(field.field_type, FieldType::Vector(_)) {
+                        errors.push(TypeCheckError::InvalidVectorAnnotation {
+                            entity: entity.name.clone(),
+                            field: field.name.clone(),
+                            actual_type: format!("{:?}", field.field_type),
+                        });
+                    }
                 }
-            }
 
                 // 2. Primary keys no pueden tener annotations
                 if field.primary_key {
@@ -130,12 +132,14 @@ pub fn check_defaults(schema: &Schema) -> Vec<TypeCheckError> {
                     field_type: format!("{:?}", field.field_type),
                     function: "now()".to_string(),
                 }),
-                (_, DefaultValue::UUIDv4) => errors.push(TypeCheckError::UnsupportedDefaultFunction {
-                    entity: entity.name.clone(),
-                    field: field.name.clone(),
-                    field_type: format!("{:?}", field.field_type),
-                    function: "uuid()".to_string(),
-                }),
+                (_, DefaultValue::UUIDv4) => {
+                    errors.push(TypeCheckError::UnsupportedDefaultFunction {
+                        entity: entity.name.clone(),
+                        field: field.name.clone(),
+                        field_type: format!("{:?}", field.field_type),
+                        function: "uuid()".to_string(),
+                    })
+                }
                 _ => errors.push(TypeCheckError::InvalidDefaultValue {
                     entity: entity.name.clone(),
                     field: field.name.clone(),

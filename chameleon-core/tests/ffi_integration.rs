@@ -2,11 +2,7 @@ use std::ffi::{CStr, CString};
 use std::ptr;
 
 // Import desde el crate
-use chameleon::{
-    chameleon_parse_schema,
-    chameleon_free_string,
-    chameleon_version,
-};
+use chameleon::{chameleon_free_string, chameleon_parse_schema, chameleon_version};
 
 #[test]
 fn test_ffi_roundtrip() {
@@ -23,30 +19,30 @@ fn test_ffi_roundtrip() {
             user: User,
         }
     "#;
-    
+
     let input = CString::new(schema).unwrap();
     let mut __error__: *mut i8 = ptr::null_mut();
-    
+
     unsafe {
         let result = chameleon_parse_schema(input.as_ptr(), &mut __error__);
-        
+
         assert!(!result.is_null(), "Should parse successfully");
         assert!(__error__.is_null(), "Should have no errors");
-        
+
         let json = CStr::from_ptr(result).to_str().unwrap();
-        
+
         // Verify JSON structure
         assert!(json.contains("\"User\""));
         assert!(json.contains("\"Order\""));
         assert!(json.contains("\"email\""));
-        
+
         println!("Parsed JSON:\n{}", json);
-        
+
         // TODO(v1.0-stable): Fix chameleon_validate_schema to accept JSON
         // Currently it expects .cham syntax, not JSON
         // let validation_result = chameleon_validate_schema(result, &mut __error__);
         // assert_eq!(validation_result, ChameleonResult::Ok);
-        
+
         chameleon_free_string(result);
     }
 }
@@ -65,18 +61,18 @@ fn test_version() {
 fn test_error_handling() {
     let input = CString::new("this is not valid syntax").unwrap();
     let mut __error__: *mut i8 = ptr::null_mut();
-    
+
     unsafe {
         let result = chameleon_parse_schema(input.as_ptr(), &mut __error__);
-        
+
         assert!(result.is_null(), "Should fail to parse");
         assert!(!__error__.is_null(), "Should have error message");
-        
+
         let error_msg = CStr::from_ptr(__error__).to_str().unwrap();
         println!("Error message: {}", error_msg);
-        
+
         assert!(error_msg.contains("ParseError") || error_msg.contains("Parse error"));
-        
+
         chameleon_free_string(__error__);
     }
 }

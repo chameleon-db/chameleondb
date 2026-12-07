@@ -1,9 +1,9 @@
+use super::naming::{entity_to_table, quote_ident};
 use crate::ast::{BelongsToKeyError, Entity, Relation, RelationKind, Schema};
 use crate::query::{
-    Query, FilterExpr, FilterCondition, FilterValue,
-    ComparisonOp, LogicalOp, SortDirection, OrderByClause, FieldPath,
+    ComparisonOp, FieldPath, FilterCondition, FilterExpr, FilterValue, LogicalOp, OrderByClause,
+    Query, SortDirection,
 };
-use super::naming::{entity_to_table, quote_ident};
 use serde::{Deserialize, Serialize};
 
 /// Character used to escape LIKE wildcards in user values.
@@ -58,7 +58,8 @@ impl Params {
 
 /// Generate SQL from a Query + Schema
 pub fn generate_sql(query: &Query, schema: &Schema) -> Result<GeneratedSQL, SqlGenError> {
-    let entity = schema.get_entity(&query.entity)
+    let entity = schema
+        .get_entity(&query.entity)
         .ok_or_else(|| SqlGenError::UnknownEntity(query.entity.clone()))?;
 
     // Validate every identifier before any SQL is produced.
@@ -69,11 +70,8 @@ pub fn generate_sql(query: &Query, schema: &Schema) -> Result<GeneratedSQL, SqlG
     let main_query = build_main_query(query, entity, schema, &mut params)?;
 
     // Build eager loading queries
-    let (eager_queries, eager_params) = build_eager_queries(
-        &query.entity,
-        &query.includes,
-        schema,
-    )?;
+    let (eager_queries, eager_params) =
+        build_eager_queries(&query.entity, &query.includes, schema)?;
 
     Ok(GeneratedSQL {
         main_query,
@@ -94,25 +92,36 @@ fn quote(name: &str) -> Result<String, SqlGenError> {
     quote_ident(name).ok_or_else(|| SqlGenError::InvalidIdentifier(name.to_string()))
 }
 
-fn require_field<'a>(entity: &'a Entity, field: &str) -> Result<&'a crate::ast::Field, SqlGenError> {
-    entity.fields.get(field).ok_or_else(|| SqlGenError::UnknownField {
-        entity: entity.name.clone(),
-        field: field.to_string(),
-    })
+fn require_field<'a>(
+    entity: &'a Entity,
+    field: &str,
+) -> Result<&'a crate::ast::Field, SqlGenError> {
+    entity
+        .fields
+        .get(field)
+        .ok_or_else(|| SqlGenError::UnknownField {
+            entity: entity.name.clone(),
+            field: field.to_string(),
+        })
 }
 
 fn require_relation<'a>(
     entity: &'a Entity,
     relation: &str,
 ) -> Result<&'a crate::ast::Relation, SqlGenError> {
-    entity.relations.get(relation).ok_or_else(|| SqlGenError::UnknownRelation {
-        entity: entity.name.clone(),
-        relation: relation.to_string(),
-    })
+    entity
+        .relations
+        .get(relation)
+        .ok_or_else(|| SqlGenError::UnknownRelation {
+            entity: entity.name.clone(),
+            relation: relation.to_string(),
+        })
 }
 
 fn require_entity<'a>(schema: &'a Schema, name: &str) -> Result<&'a Entity, SqlGenError> {
-    schema.get_entity(name).ok_or_else(|| SqlGenError::UnknownEntity(name.to_string()))
+    schema
+        .get_entity(name)
+        .ok_or_else(|| SqlGenError::UnknownEntity(name.to_string()))
 }
 
 /// Validate a filter path against the schema.
@@ -148,11 +157,7 @@ fn validate_field_path(
     }
 }
 
-fn validate_include(
-    path: &[String],
-    entity: &Entity,
-    schema: &Schema,
-) -> Result<(), SqlGenError> {
+fn validate_include(path: &[String], entity: &Entity, schema: &Schema) -> Result<(), SqlGenError> {
     if path.is_empty() {
         return Err(SqlGenError::InvalidPath(String::new()));
     }
@@ -194,7 +199,9 @@ fn validate_query(query: &Query, entity: &Entity, schema: &Schema) -> Result<(),
 
 /// Extract filters that target relations (e.g., "orders.total")
 fn extract_join_filters(query: &Query) -> Vec<&FilterExpr> {
-    query.filters.iter()
+    query
+        .filters
+        .iter()
         .filter(|f| filter_expr_is_nested(f))
         .collect()
 }
@@ -270,12 +277,17 @@ fn build_select_columns(
     select_fields: &[String],
 ) -> Result<String, SqlGenError> {
     let names: Vec<&String> = if select_fields.is_empty() {
-        entity.sorted_fields().into_iter().map(|f| &f.name).collect()
+        entity
+            .sorted_fields()
+            .into_iter()
+            .map(|f| &f.name)
+            .collect()
     } else {
         select_fields.iter().collect()
     };
 
-    let columns = names.into_iter()
+    let columns = names
+        .into_iter()
         .map(|name| {
             let column = quote(name)?;
             Ok(if qualify {
@@ -313,24 +325,32 @@ fn build_joins(
         let target_table = table_for(&relation.target_entity)?;
         let source_table = table_for(&entity.name)?;
 
-        let join = if relation.kind == RelationKind::BelongsTo {
-            // The key lives on the source row: source.fk = target.id
-            let fk = belongs_to_key(schema, entity, relation)?;
-            format!(
-                "INNER JOIN {} ON {}.\"id\" = {}.{}",
-                target_table, target_table, source_table, quote(&fk)?
-            )
-        } else {
-            let fk = relation.foreign_key.as_ref()
-                .ok_or_else(|| SqlGenError::MissingForeignKey {
-                    entity: entity.name.clone(),
-                    relation: rel_name.clone(),
+        let join =
+            if relation.kind == RelationKind::BelongsTo {
+                // The key lives on the source row: source.fk = target.id
+                let fk = belongs_to_key(schema, entity, relation)?;
+                format!(
+                    "INNER JOIN {} ON {}.\"id\" = {}.{}",
+                    target_table,
+                    target_table,
+                    source_table,
+                    quote(&fk)?
+                )
+            } else {
+                let fk = relation.foreign_key.as_ref().ok_or_else(|| {
+                    SqlGenError::MissingForeignKey {
+                        entity: entity.name.clone(),
+                        relation: rel_name.clone(),
+                    }
                 })?;
-            format!(
-                "INNER JOIN {} ON {}.{} = {}.\"id\"",
-                target_table, target_table, quote(fk)?, source_table
-            )
-        };
+                format!(
+                    "INNER JOIN {} ON {}.{} = {}.\"id\"",
+                    target_table,
+                    target_table,
+                    quote(fk)?,
+                    source_table
+                )
+            };
         joins.push(join);
     }
 
@@ -360,7 +380,8 @@ fn build_where(
     entity: &Entity,
     params: &mut Params,
 ) -> Result<String, SqlGenError> {
-    let conditions: Vec<String> = filters.iter()
+    let conditions: Vec<String> = filters
+        .iter()
         .map(|f| filter_expr_to_sql(f, table_name, qualify, entity, params))
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -376,9 +397,7 @@ fn filter_expr_to_sql(
     params: &mut Params,
 ) -> Result<String, SqlGenError> {
     match expr {
-        FilterExpr::Condition(cond) => {
-            condition_to_sql(cond, table_name, qualify, entity, params)
-        }
+        FilterExpr::Condition(cond) => condition_to_sql(cond, table_name, qualify, entity, params),
         FilterExpr::Binary { left, op, right } => {
             let left_sql = filter_expr_to_sql(left, table_name, qualify, entity, params)?;
             let right_sql = filter_expr_to_sql(right, table_name, qualify, entity, params)?;
@@ -416,17 +435,20 @@ fn condition_to_sql(
     match (&cond.op, &cond.value) {
         (ComparisonOp::Like, FilterValue::String(s)) => {
             let placeholder = params.push(SqlParam::String(like_pattern(s)));
-            Ok(format!("{} LIKE {} ESCAPE '{}'", field_sql, placeholder, LIKE_ESCAPE))
+            Ok(format!(
+                "{} LIKE {} ESCAPE '{}'",
+                field_sql, placeholder, LIKE_ESCAPE
+            ))
         }
         (ComparisonOp::Like, _) => Err(SqlGenError::UnsupportedOperator("Like".to_string())),
         (ComparisonOp::In, _) => Err(SqlGenError::UnsupportedOperator("In".to_string())),
         (op, _) => {
             let op_str = match op {
-                ComparisonOp::Eq  => "=",
+                ComparisonOp::Eq => "=",
                 ComparisonOp::Neq => "!=",
-                ComparisonOp::Gt  => ">",
+                ComparisonOp::Gt => ">",
                 ComparisonOp::Gte => ">=",
-                ComparisonOp::Lt  => "<",
+                ComparisonOp::Lt => "<",
                 ComparisonOp::Lte => "<=",
                 ComparisonOp::Like | ComparisonOp::In => {
                     return Err(SqlGenError::UnsupportedOperator(format!("{:?}", op)))
@@ -435,7 +457,11 @@ fn condition_to_sql(
             // Floats are bound as numeric so that comparing them with an
             // integer column keeps the exact value instead of being narrowed
             // to the column type.
-            let cast = if matches!(value, SqlParam::Float(_)) { "::numeric" } else { "" };
+            let cast = if matches!(value, SqlParam::Float(_)) {
+                "::numeric"
+            } else {
+                ""
+            };
             let placeholder = params.push(value);
             Ok(format!("{} {} {}{}", field_sql, op_str, placeholder, cast))
         }
@@ -446,10 +472,10 @@ fn condition_to_sql(
 fn filter_value_to_param(value: &FilterValue) -> SqlParam {
     match value {
         FilterValue::String(s) => SqlParam::String(s.clone()),
-        FilterValue::Int(n)    => SqlParam::Int(*n),
-        FilterValue::Float(f)  => SqlParam::Float(*f),
-        FilterValue::Bool(b)   => SqlParam::Bool(*b),
-        FilterValue::Null      => SqlParam::Null,
+        FilterValue::Int(n) => SqlParam::Int(*n),
+        FilterValue::Float(f) => SqlParam::Float(*f),
+        FilterValue::Bool(b) => SqlParam::Bool(*b),
+        FilterValue::Null => SqlParam::Null,
     }
 }
 
@@ -474,7 +500,8 @@ fn build_order_by(
     table_name: &str,
     qualify: bool,
 ) -> Result<String, SqlGenError> {
-    let clauses = order_by.iter()
+    let clauses = order_by
+        .iter()
         .map(|o| {
             let column = quote(&o.field)?;
             let field = if qualify {
@@ -483,7 +510,7 @@ fn build_order_by(
                 column
             };
             let dir = match o.direction {
-                SortDirection::Asc  => "ASC",
+                SortDirection::Asc => "ASC",
                 SortDirection::Desc => "DESC",
             };
             Ok(format!("{} {}", field, dir))
@@ -552,35 +579,39 @@ fn build_eager_query_for_path(
         let target_table = table_for(&relation.target_entity)?;
 
         // Build columns
-        let columns = target_entity.sorted_fields().into_iter()
+        let columns = target_entity
+            .sorted_fields()
+            .into_iter()
             .map(|field| quote(&field.name))
             .collect::<Result<Vec<String>, SqlGenError>>()?;
 
         // Parent ids are bound as one array parameter
-        let sql = if relation.kind == RelationKind::BelongsTo {
-            // The key lives on the parent rows, which the executor does not
-            // expose, so select the targets through the parents' ids.
-            let fk = belongs_to_key(schema, entity, relation)?;
-            format!(
+        let sql =
+            if relation.kind == RelationKind::BelongsTo {
+                // The key lives on the parent rows, which the executor does not
+                // expose, so select the targets through the parents' ids.
+                let fk = belongs_to_key(schema, entity, relation)?;
+                format!(
                 "SELECT {}\nFROM {}\nWHERE \"id\" IN (SELECT {} FROM {} WHERE \"id\" = ANY($1))",
                 columns.join(", "),
                 target_table,
                 quote(&fk)?,
                 table_for(current_entity)?,
             )
-        } else {
-            let fk = relation.foreign_key.as_ref()
-                .ok_or_else(|| SqlGenError::MissingForeignKey {
-                    entity: current_entity.to_string(),
-                    relation: rel_name.clone(),
+            } else {
+                let fk = relation.foreign_key.as_ref().ok_or_else(|| {
+                    SqlGenError::MissingForeignKey {
+                        entity: current_entity.to_string(),
+                        relation: rel_name.clone(),
+                    }
                 })?;
-            format!(
-                "SELECT {}\nFROM {}\nWHERE {} = ANY($1)",
-                columns.join(", "),
-                target_table,
-                quote(fk)?,
-            )
-        };
+                format!(
+                    "SELECT {}\nFROM {}\nWHERE {} = ANY($1)",
+                    columns.join(", "),
+                    target_table,
+                    quote(fk)?,
+                )
+            };
 
         queries.push((full_path.clone(), sql));
         params.push(vec![SqlParam::ParentIds]);
@@ -604,28 +635,47 @@ fn build_eager_query_for_path(
 }
 
 /// Resolve the key column of a BelongsTo relation, as a generation error.
-fn belongs_to_key(schema: &Schema, entity: &Entity, relation: &Relation) -> Result<String, SqlGenError> {
-    schema.belongs_to_key(entity, relation).map_err(|e| match e {
-        BelongsToKeyError::Missing => SqlGenError::MissingForeignKey {
-            entity: entity.name.clone(),
-            relation: relation.name.clone(),
-        },
-        BelongsToKeyError::Ambiguous(candidates) => SqlGenError::AmbiguousForeignKey {
-            entity: entity.name.clone(),
-            relation: relation.name.clone(),
-            candidates,
-        },
-    })
+fn belongs_to_key(
+    schema: &Schema,
+    entity: &Entity,
+    relation: &Relation,
+) -> Result<String, SqlGenError> {
+    schema
+        .belongs_to_key(entity, relation)
+        .map_err(|e| match e {
+            BelongsToKeyError::Missing => SqlGenError::MissingForeignKey {
+                entity: entity.name.clone(),
+                relation: relation.name.clone(),
+            },
+            BelongsToKeyError::Ambiguous(candidates) => SqlGenError::AmbiguousForeignKey {
+                entity: entity.name.clone(),
+                relation: relation.name.clone(),
+                candidates,
+            },
+        })
 }
 
 /// Errors during SQL generation
 #[derive(Debug, Clone, PartialEq)]
 pub enum SqlGenError {
     UnknownEntity(String),
-    UnknownRelation { entity: String, relation: String },
-    UnknownField { entity: String, field: String },
-    MissingForeignKey { entity: String, relation: String },
-    AmbiguousForeignKey { entity: String, relation: String, candidates: Vec<String> },
+    UnknownRelation {
+        entity: String,
+        relation: String,
+    },
+    UnknownField {
+        entity: String,
+        field: String,
+    },
+    MissingForeignKey {
+        entity: String,
+        relation: String,
+    },
+    AmbiguousForeignKey {
+        entity: String,
+        relation: String,
+        candidates: Vec<String>,
+    },
     InvalidIdentifier(String),
     InvalidPath(String),
     UnsupportedPath(String),
@@ -635,25 +685,40 @@ pub enum SqlGenError {
 impl std::fmt::Display for SqlGenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SqlGenError::UnknownEntity(name) =>
-                write!(f, "Unknown entity: {}", name),
-            SqlGenError::UnknownRelation { entity, relation } =>
-                write!(f, "Unknown relation '{}' in entity '{}'", relation, entity),
-            SqlGenError::UnknownField { entity, field } =>
-                write!(f, "Unknown field '{}' in entity '{}'", field, entity),
-            SqlGenError::MissingForeignKey { entity, relation } =>
-                write!(f, "Missing foreign key for relation '{}' in '{}'", relation, entity),
-            SqlGenError::AmbiguousForeignKey { entity, relation, candidates } =>
-                write!(f, "Ambiguous foreign key for relation '{}' in '{}' ({}): name the field '{}_id'",
-                    relation, entity, candidates.join(", "), relation),
-            SqlGenError::InvalidIdentifier(_) =>
-                write!(f, "Invalid identifier"),
-            SqlGenError::InvalidPath(path) =>
-                write!(f, "Invalid field path '{}'", path),
-            SqlGenError::UnsupportedPath(path) =>
-                write!(f, "Unsupported field path '{}': only 'field' and 'relation.field' are supported", path),
-            SqlGenError::UnsupportedOperator(op) =>
-                write!(f, "Operator '{}' is not supported for this value", op),
+            SqlGenError::UnknownEntity(name) => write!(f, "Unknown entity: {}", name),
+            SqlGenError::UnknownRelation { entity, relation } => {
+                write!(f, "Unknown relation '{}' in entity '{}'", relation, entity)
+            }
+            SqlGenError::UnknownField { entity, field } => {
+                write!(f, "Unknown field '{}' in entity '{}'", field, entity)
+            }
+            SqlGenError::MissingForeignKey { entity, relation } => write!(
+                f,
+                "Missing foreign key for relation '{}' in '{}'",
+                relation, entity
+            ),
+            SqlGenError::AmbiguousForeignKey {
+                entity,
+                relation,
+                candidates,
+            } => write!(
+                f,
+                "Ambiguous foreign key for relation '{}' in '{}' ({}): name the field '{}_id'",
+                relation,
+                entity,
+                candidates.join(", "),
+                relation
+            ),
+            SqlGenError::InvalidIdentifier(_) => write!(f, "Invalid identifier"),
+            SqlGenError::InvalidPath(path) => write!(f, "Invalid field path '{}'", path),
+            SqlGenError::UnsupportedPath(path) => write!(
+                f,
+                "Unsupported field path '{}': only 'field' and 'relation.field' are supported",
+                path
+            ),
+            SqlGenError::UnsupportedOperator(op) => {
+                write!(f, "Operator '{}' is not supported for this value", op)
+            }
         }
     }
 }

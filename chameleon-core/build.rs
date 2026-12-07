@@ -12,7 +12,7 @@ fn main() {
         .expect("Failed to process LALRPOP files");
 
     let crate_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    
+
     cbindgen::Builder::new()
         .with_crate(crate_dir)
         .with_language(cbindgen::Language::C)

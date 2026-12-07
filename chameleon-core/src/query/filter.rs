@@ -13,14 +13,14 @@ pub enum FilterValue {
 /// Comparison operators
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ComparisonOp {
-    Eq,      // ==
-    Neq,     // !=
-    Gt,      // >
-    Gte,     // >=
-    Lt,      // 
-    Lte,     // <=
-    Like,    // LIKE '%value%'
-    In,      // IN (v1, v2, v3)
+    Eq,   // ==
+    Neq,  // !=
+    Gt,   // >
+    Gte,  // >=
+    Lt,   //
+    Lte,  // <=
+    Like, // LIKE '%value%'
+    In,   // IN (v1, v2, v3)
 }
 
 /// Logical operators to combine filters

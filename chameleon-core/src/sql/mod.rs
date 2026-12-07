@@ -19,26 +19,38 @@ mod tests {
         user.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "email".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: true, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: true,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "name".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         user.add_field(Field {
             name: "age".to_string(),
             field_type: FieldType::Int,
-            nullable: true, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: true,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         user.add_relation(Relation {
             name: "orders".to_string(),
@@ -54,26 +66,38 @@ mod tests {
         order.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         order.add_field(Field {
             name: "total".to_string(),
             field_type: FieldType::Decimal,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         order.add_field(Field {
             name: "status".to_string(),
             field_type: FieldType::String,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         order.add_field(Field {
             name: "user_id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         order.add_relation(Relation {
             name: "user".to_string(),
@@ -96,26 +120,38 @@ mod tests {
         item.add_field(Field {
             name: "id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: true,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: true,
+            default: None,
+            backend: None,
         });
         item.add_field(Field {
             name: "quantity".to_string(),
             field_type: FieldType::Int,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         item.add_field(Field {
             name: "price".to_string(),
             field_type: FieldType::Decimal,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         item.add_field(Field {
             name: "order_id".to_string(),
             field_type: FieldType::UUID,
-            nullable: false, unique: false, primary_key: false,
-            default: None, backend: None,
+            nullable: false,
+            unique: false,
+            primary_key: false,
+            default: None,
+            backend: None,
         });
         item.add_relation(Relation {
             name: "order".to_string(),
@@ -154,24 +190,28 @@ mod tests {
     #[test]
     fn test_filter_equality() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .filter(FilterExpr::condition(
-                "email", ComparisonOp::Eq,
-                FilterValue::String("ana@mail.com".to_string()),
-            ));
+        let query = Query::new("User").filter(FilterExpr::condition(
+            "email",
+            ComparisonOp::Eq,
+            FilterValue::String("ana@mail.com".to_string()),
+        ));
 
         let result = generate_sql(&query, &schema).unwrap();
         assert!(result.main_query.contains("WHERE \"email\" = $1"));
-        assert_eq!(result.main_params, vec![SqlParam::String("ana@mail.com".to_string())]);
+        assert_eq!(
+            result.main_params,
+            vec![SqlParam::String("ana@mail.com".to_string())]
+        );
     }
 
     #[test]
     fn test_filter_comparison() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .filter(FilterExpr::condition(
-                "age", ComparisonOp::Gte, FilterValue::Int(18),
-            ));
+        let query = Query::new("User").filter(FilterExpr::condition(
+            "age",
+            ComparisonOp::Gte,
+            FilterValue::Int(18),
+        ));
 
         let result = generate_sql(&query, &schema).unwrap();
         assert!(result.main_query.contains("WHERE \"age\" >= $1"));
@@ -182,28 +222,42 @@ mod tests {
     fn test_multiple_filters() {
         let schema = test_schema();
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Gte, FilterValue::Int(18)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Lte, FilterValue::Int(65)));
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Gte,
+                FilterValue::Int(18),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Lte,
+                FilterValue::Int(65),
+            ));
 
         let result = generate_sql(&query, &schema).unwrap();
         assert!(result.main_query.contains("\"age\" >= $1"));
         assert!(result.main_query.contains("\"age\" <= $2"));
-        assert_eq!(result.main_params, vec![SqlParam::Int(18), SqlParam::Int(65)]);
+        assert_eq!(
+            result.main_params,
+            vec![SqlParam::Int(18), SqlParam::Int(65)]
+        );
         assert!(result.main_query.contains("AND"));
     }
 
     #[test]
     fn test_like_filter() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .filter(FilterExpr::condition(
-                "name", ComparisonOp::Like,
-                FilterValue::String("ana".to_string()),
-            ));
+        let query = Query::new("User").filter(FilterExpr::condition(
+            "name",
+            ComparisonOp::Like,
+            FilterValue::String("ana".to_string()),
+        ));
 
         let result = generate_sql(&query, &schema).unwrap();
         assert!(result.main_query.contains("LIKE $1 ESCAPE '\\'"));
-        assert_eq!(result.main_params, vec![SqlParam::String("%ana%".to_string())]);
+        assert_eq!(
+            result.main_params,
+            vec![SqlParam::String("%ana%".to_string())]
+        );
     }
 
     // ─── RELATIONS ───
@@ -211,10 +265,11 @@ mod tests {
     #[test]
     fn test_filter_on_relation() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .filter(FilterExpr::condition(
-                "orders.total", ComparisonOp::Gt, FilterValue::Int(100),
-            ));
+        let query = Query::new("User").filter(FilterExpr::condition(
+            "orders.total",
+            ComparisonOp::Gt,
+            FilterValue::Int(100),
+        ));
 
         let result = generate_sql(&query, &schema).unwrap();
         assert!(result.main_query.contains("DISTINCT"));
@@ -226,23 +281,22 @@ mod tests {
     #[test]
     fn test_include_single() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .include("orders");
+        let query = Query::new("User").include("orders");
 
         let result = generate_sql(&query, &schema).unwrap();
         assert_eq!(result.eager_queries.len(), 1);
         assert_eq!(result.eager_queries[0].0, "orders");
         assert!(result.eager_queries[0].1.contains("FROM \"orders\""));
-        assert!(result.eager_queries[0].1.contains("WHERE \"user_id\" = ANY($1)"));
+        assert!(result.eager_queries[0]
+            .1
+            .contains("WHERE \"user_id\" = ANY($1)"));
         assert_eq!(result.eager_params, vec![vec![SqlParam::ParentIds]]);
     }
 
     #[test]
     fn test_include_nested() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .include("orders")
-            .include("orders.items");
+        let query = Query::new("User").include("orders").include("orders.items");
 
         let result = generate_sql(&query, &schema).unwrap();
         assert_eq!(result.eager_queries.len(), 2);
@@ -254,7 +308,9 @@ mod tests {
         // Second: orders.items
         assert_eq!(result.eager_queries[1].0, "orders.items");
         assert!(result.eager_queries[1].1.contains("FROM \"order_items\""));
-        assert!(result.eager_queries[1].1.contains("WHERE \"order_id\" = ANY($1)"));
+        assert!(result.eager_queries[1]
+            .1
+            .contains("WHERE \"order_id\" = ANY($1)"));
     }
 
     // ─── ORDER BY / LIMIT / OFFSET ───
@@ -267,15 +323,15 @@ mod tests {
             .order_by("age", SortDirection::Desc);
 
         let result = generate_sql(&query, &schema).unwrap();
-        assert!(result.main_query.contains("ORDER BY \"name\" ASC, \"age\" DESC"));
+        assert!(result
+            .main_query
+            .contains("ORDER BY \"name\" ASC, \"age\" DESC"));
     }
 
     #[test]
     fn test_limit_offset() {
         let schema = test_schema();
-        let query = Query::new("User")
-            .limit(10)
-            .offset(20);
+        let query = Query::new("User").limit(10).offset(20);
 
         let result = generate_sql(&query, &schema).unwrap();
         assert!(result.main_query.contains("LIMIT 10"));
@@ -288,8 +344,16 @@ mod tests {
     fn test_full_query() {
         let schema = test_schema();
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Gte, FilterValue::Int(18)))
-            .filter(FilterExpr::condition("orders.total", ComparisonOp::Gt, FilterValue::Int(50)))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Gte,
+                FilterValue::Int(18),
+            ))
+            .filter(FilterExpr::condition(
+                "orders.total",
+                ComparisonOp::Gt,
+                FilterValue::Int(50),
+            ))
             .include("orders")
             .include("orders.items")
             .order_by("name", SortDirection::Desc)
@@ -367,13 +431,30 @@ mod tests {
     fn test_values_are_parameters_not_sql_text() {
         let schema = test_schema();
         for value in value_classes() {
-            for op in [ComparisonOp::Eq, ComparisonOp::Neq, ComparisonOp::Gt, ComparisonOp::Like] {
+            for op in [
+                ComparisonOp::Eq,
+                ComparisonOp::Neq,
+                ComparisonOp::Gt,
+                ComparisonOp::Like,
+            ] {
                 let query = Query::new("User")
-                    .filter(FilterExpr::condition("name", op.clone(), FilterValue::String(value.to_string())))
-                    .filter(FilterExpr::condition("orders.status", op.clone(), FilterValue::String(value.to_string())));
+                    .filter(FilterExpr::condition(
+                        "name",
+                        op.clone(),
+                        FilterValue::String(value.to_string()),
+                    ))
+                    .filter(FilterExpr::condition(
+                        "orders.status",
+                        op.clone(),
+                        FilterValue::String(value.to_string()),
+                    ));
                 let result = generate_sql(&query, &schema).unwrap();
 
-                assert!(!without_fixed_fragments(&result.main_query).contains(value), "value in SQL text: {:?}", value);
+                assert!(
+                    !without_fixed_fragments(&result.main_query).contains(value),
+                    "value in SQL text: {:?}",
+                    value
+                );
                 assert_eq!(result.main_params.len(), 2);
                 let expected = if op == ComparisonOp::Like {
                     SqlParam::String(super::generator::like_pattern(value))
@@ -389,17 +470,30 @@ mod tests {
     fn test_values_in_logical_expressions_are_parameters() {
         let schema = test_schema();
         for value in value_classes() {
-            let expr = FilterExpr::condition("name", ComparisonOp::Eq, FilterValue::String(value.to_string()))
-                .or(FilterExpr::condition("email", ComparisonOp::Neq, FilterValue::String(value.to_string())));
+            let expr = FilterExpr::condition(
+                "name",
+                ComparisonOp::Eq,
+                FilterValue::String(value.to_string()),
+            )
+            .or(FilterExpr::condition(
+                "email",
+                ComparisonOp::Neq,
+                FilterValue::String(value.to_string()),
+            ));
             let query = Query::new("User").filter(expr);
             let result = generate_sql(&query, &schema).unwrap();
 
             assert!(!without_fixed_fragments(&result.main_query).contains(value));
-            assert!(result.main_query.contains("(\"name\" = $1 OR \"email\" != $2)"));
-            assert_eq!(result.main_params, vec![
-                SqlParam::String(value.to_string()),
-                SqlParam::String(value.to_string()),
-            ]);
+            assert!(result
+                .main_query
+                .contains("(\"name\" = $1 OR \"email\" != $2)"));
+            assert_eq!(
+                result.main_params,
+                vec![
+                    SqlParam::String(value.to_string()),
+                    SqlParam::String(value.to_string()),
+                ]
+            );
         }
     }
 
@@ -407,35 +501,69 @@ mod tests {
     fn test_non_string_values_are_parameters() {
         let schema = test_schema();
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Int(123456789)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Lt, FilterValue::Float(2.5)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Bool(true)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Null));
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Eq,
+                FilterValue::Int(123456789),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Lt,
+                FilterValue::Float(2.5),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Eq,
+                FilterValue::Bool(true),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Eq,
+                FilterValue::Null,
+            ));
         let result = generate_sql(&query, &schema).unwrap();
 
         for literal in ["123456789", "2.5", "true", "NULL"] {
-            assert!(!result.main_query.contains(literal), "{} in SQL text", literal);
+            assert!(
+                !result.main_query.contains(literal),
+                "{} in SQL text",
+                literal
+            );
         }
-        assert_eq!(result.main_params, vec![
-            SqlParam::Int(123456789),
-            SqlParam::Float(2.5),
-            SqlParam::Bool(true),
-            SqlParam::Null,
-        ]);
+        assert_eq!(
+            result.main_params,
+            vec![
+                SqlParam::Int(123456789),
+                SqlParam::Float(2.5),
+                SqlParam::Bool(true),
+                SqlParam::Null,
+            ]
+        );
     }
 
     #[test]
     fn test_float_parameters_are_cast_to_numeric() {
         let schema = test_schema();
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Lt, FilterValue::Float(2.5)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Gt, FilterValue::Int(1)));
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Lt,
+                FilterValue::Float(2.5),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Gt,
+                FilterValue::Int(1),
+            ));
         let result = generate_sql(&query, &schema).unwrap();
 
         assert!(result.main_query.contains("\"age\" < $1::numeric"));
         assert!(result.main_query.contains("\"age\" > $2"));
         assert!(!result.main_query.contains("2.5"));
-        assert_eq!(result.main_params, vec![SqlParam::Float(2.5), SqlParam::Int(1)]);
+        assert_eq!(
+            result.main_params,
+            vec![SqlParam::Float(2.5), SqlParam::Int(1)]
+        );
     }
 
     #[test]
@@ -451,12 +579,17 @@ mod tests {
         ];
         for (value, pattern) in cases {
             let query = Query::new("User").filter(FilterExpr::condition(
-                "name", ComparisonOp::Like, FilterValue::String(value.to_string()),
+                "name",
+                ComparisonOp::Like,
+                FilterValue::String(value.to_string()),
             ));
             let result = generate_sql(&query, &schema).unwrap();
 
             assert!(result.main_query.contains("LIKE $1 ESCAPE '\\'"));
-            assert_eq!(result.main_params, vec![SqlParam::String(pattern.to_string())]);
+            assert_eq!(
+                result.main_params,
+                vec![SqlParam::String(pattern.to_string())]
+            );
         }
     }
 
@@ -464,7 +597,9 @@ mod tests {
     fn test_like_requires_string_value() {
         let schema = test_schema();
         let query = Query::new("User").filter(FilterExpr::condition(
-            "age", ComparisonOp::Like, FilterValue::Int(1),
+            "age",
+            ComparisonOp::Like,
+            FilterValue::Int(1),
         ));
         assert!(matches!(
             generate_sql(&query, &schema).unwrap_err(),
@@ -476,7 +611,9 @@ mod tests {
     fn test_in_operator_is_rejected() {
         let schema = test_schema();
         let query = Query::new("User").filter(FilterExpr::condition(
-            "age", ComparisonOp::In, FilterValue::Int(1),
+            "age",
+            ComparisonOp::In,
+            FilterValue::Int(1),
         ));
         assert!(matches!(
             generate_sql(&query, &schema).unwrap_err(),
@@ -509,7 +646,11 @@ mod tests {
         let schema = test_schema();
         for name in unknown_names() {
             let query = Query::new("User").select(vec!["id", name]);
-            assert!(generate_sql(&query, &schema).is_err(), "accepted select {:?}", name);
+            assert!(
+                generate_sql(&query, &schema).is_err(),
+                "accepted select {:?}",
+                name
+            );
         }
         // Relations are not selectable columns.
         let query = Query::new("User").select(vec!["orders"]);
@@ -521,17 +662,24 @@ mod tests {
         let schema = test_schema();
         for name in unknown_names() {
             let query = Query::new("User").filter(FilterExpr::condition(
-                name, ComparisonOp::Eq, FilterValue::Int(1),
+                name,
+                ComparisonOp::Eq,
+                FilterValue::Int(1),
             ));
-            assert!(generate_sql(&query, &schema).is_err(), "accepted filter {:?}", name);
+            assert!(
+                generate_sql(&query, &schema).is_err(),
+                "accepted filter {:?}",
+                name
+            );
         }
     }
 
     #[test]
     fn test_unknown_filter_in_logical_expression_is_rejected() {
         let schema = test_schema();
-        let expr = FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Int(1))
-            .and(FilterExpr::condition("missing", ComparisonOp::Eq, FilterValue::Int(1)));
+        let expr = FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Int(1)).and(
+            FilterExpr::condition("missing", ComparisonOp::Eq, FilterValue::Int(1)),
+        );
         let query = Query::new("User").filter(expr);
         assert!(generate_sql(&query, &schema).is_err());
     }
@@ -554,9 +702,15 @@ mod tests {
         ];
         for path in paths {
             let query = Query::new("User").filter(FilterExpr::condition(
-                path, ComparisonOp::Eq, FilterValue::Int(1),
+                path,
+                ComparisonOp::Eq,
+                FilterValue::Int(1),
             ));
-            assert!(generate_sql(&query, &schema).is_err(), "accepted path {:?}", path);
+            assert!(
+                generate_sql(&query, &schema).is_err(),
+                "accepted path {:?}",
+                path
+            );
         }
     }
 
@@ -576,7 +730,11 @@ mod tests {
         let schema = test_schema();
         for name in unknown_names() {
             let query = Query::new("User").order_by(name, SortDirection::Asc);
-            assert!(generate_sql(&query, &schema).is_err(), "accepted order_by {:?}", name);
+            assert!(
+                generate_sql(&query, &schema).is_err(),
+                "accepted order_by {:?}",
+                name
+            );
         }
         let query = Query::new("User").order_by("orders.total", SortDirection::Asc);
         assert!(generate_sql(&query, &schema).is_err());
@@ -597,7 +755,11 @@ mod tests {
         ];
         for path in paths {
             let query = Query::new("User").include(path);
-            assert!(generate_sql(&query, &schema).is_err(), "accepted include {:?}", path);
+            assert!(
+                generate_sql(&query, &schema).is_err(),
+                "accepted include {:?}",
+                path
+            );
         }
     }
 
@@ -605,7 +767,11 @@ mod tests {
     fn test_rejected_input_produces_no_sql() {
         let schema = test_schema();
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Int(1)))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Eq,
+                FilterValue::Int(1),
+            ))
             .include("orders")
             .order_by("missing", SortDirection::Asc);
         assert!(generate_sql(&query, &schema).is_err());
@@ -616,8 +782,16 @@ mod tests {
         let schema = test_schema();
         let query = Query::new("User")
             .select(vec!["id", "email"])
-            .filter(FilterExpr::condition("age", ComparisonOp::Gte, FilterValue::Int(18)))
-            .filter(FilterExpr::condition("orders.status", ComparisonOp::Eq, FilterValue::String("open".to_string())))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Gte,
+                FilterValue::Int(18),
+            ))
+            .filter(FilterExpr::condition(
+                "orders.status",
+                ComparisonOp::Eq,
+                FilterValue::String("open".to_string()),
+            ))
             .order_by("email", SortDirection::Desc)
             .include("orders")
             .include("orders.items")
@@ -625,10 +799,16 @@ mod tests {
             .offset(10);
         let result = generate_sql(&query, &schema).unwrap();
 
-        assert!(result.main_query.contains("SELECT DISTINCT \"users\".\"id\", \"users\".\"email\""));
-        assert!(result.main_query.contains("INNER JOIN \"orders\" ON \"orders\".\"user_id\" = \"users\".\"id\""));
+        assert!(result
+            .main_query
+            .contains("SELECT DISTINCT \"users\".\"id\", \"users\".\"email\""));
+        assert!(result
+            .main_query
+            .contains("INNER JOIN \"orders\" ON \"orders\".\"user_id\" = \"users\".\"id\""));
         assert!(result.main_query.contains("\"orders\".\"status\" = $2"));
-        assert!(result.main_query.contains("ORDER BY \"users\".\"email\" DESC"));
+        assert!(result
+            .main_query
+            .contains("ORDER BY \"users\".\"email\" DESC"));
         assert!(result.main_query.contains("LIMIT 5"));
         assert!(result.main_query.contains("OFFSET 10"));
         assert_eq!(result.eager_queries.len(), 2);
@@ -642,7 +822,10 @@ mod tests {
         let result = generate_sql(&query, &schema).unwrap();
 
         assert_eq!(result.eager_queries.len(), 2);
-        assert_eq!(result.eager_params, vec![vec![SqlParam::ParentIds], vec![SqlParam::ParentIds]]);
+        assert_eq!(
+            result.eager_params,
+            vec![vec![SqlParam::ParentIds], vec![SqlParam::ParentIds]]
+        );
     }
 
     // ─── BELONGS-TO ───
@@ -689,8 +872,11 @@ mod tests {
         let sql = &result.eager_queries[0].1;
         assert!(sql.contains("FROM \"users\""), "{}", sql);
         assert!(
-            sql.contains("WHERE \"id\" IN (SELECT \"author_id\" FROM \"posts\" WHERE \"id\" = ANY($1))"),
-            "{}", sql
+            sql.contains(
+                "WHERE \"id\" IN (SELECT \"author_id\" FROM \"posts\" WHERE \"id\" = ANY($1))"
+            ),
+            "{}",
+            sql
         );
         assert_eq!(result.eager_params, vec![vec![SqlParam::ParentIds]]);
     }
@@ -702,25 +888,36 @@ mod tests {
         let result = generate_sql(&query, &schema).unwrap();
 
         assert_eq!(result.eager_queries.len(), 2);
-        assert!(result.eager_queries[0].1.contains("WHERE \"author_id\" = ANY($1)"));
+        assert!(result.eager_queries[0]
+            .1
+            .contains("WHERE \"author_id\" = ANY($1)"));
         assert_eq!(result.eager_queries[1].0, "posts.author");
-        assert!(result.eager_queries[1].1.contains("FROM \"posts\" WHERE \"id\" = ANY($1)"));
+        assert!(result.eager_queries[1]
+            .1
+            .contains("FROM \"posts\" WHERE \"id\" = ANY($1)"));
     }
 
     #[test]
     fn test_include_belongs_to_then_has_many() {
         let schema = blog_schema();
-        let query = Query::new("Comment").include("post").include("post.comments");
+        let query = Query::new("Comment")
+            .include("post")
+            .include("post.comments");
         let result = generate_sql(&query, &schema).unwrap();
 
         assert_eq!(result.eager_queries.len(), 2);
-        assert!(result.eager_queries[0].1.contains("(SELECT \"post_id\" FROM \"comments\""));
-        assert!(result.eager_queries[1].1.contains("WHERE \"post_id\" = ANY($1)"));
+        assert!(result.eager_queries[0]
+            .1
+            .contains("(SELECT \"post_id\" FROM \"comments\""));
+        assert!(result.eager_queries[1]
+            .1
+            .contains("WHERE \"post_id\" = ANY($1)"));
     }
 
     #[test]
     fn test_two_belongs_to_with_different_keys_resolve_separately() {
-        let schema = crate::parser::parse_schema(r#"
+        let schema = crate::parser::parse_schema(
+            r#"
             entity User {
                 id: uuid primary,
                 written: [Post] via author_id,
@@ -733,40 +930,57 @@ mod tests {
                 author: User,
                 reviewer: User,
             }
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
 
         let author = generate_sql(&Query::new("Post").include("author"), &schema).unwrap();
         let reviewer = generate_sql(&Query::new("Post").include("reviewer"), &schema).unwrap();
         assert!(author.eager_queries[0].1.contains("SELECT \"author_id\""));
-        assert!(reviewer.eager_queries[0].1.contains("SELECT \"reviewer_id\""));
+        assert!(reviewer.eager_queries[0]
+            .1
+            .contains("SELECT \"reviewer_id\""));
     }
 
     #[test]
     fn test_belongs_to_key_from_naming_convention() {
         // No has-many on the target points back: fall back to `<relation>_id`.
-        let schema = crate::parser::parse_schema(r#"
+        let schema = crate::parser::parse_schema(
+            r#"
             entity User { id: uuid primary, }
             entity Post { id: uuid primary, author_id: uuid, author: User, }
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
 
         let result = generate_sql(&Query::new("Post").include("author"), &schema).unwrap();
-        assert!(result.eager_queries[0].1.contains("SELECT \"author_id\" FROM \"posts\""));
+        assert!(result.eager_queries[0]
+            .1
+            .contains("SELECT \"author_id\" FROM \"posts\""));
     }
 
     #[test]
     fn test_belongs_to_without_any_key_is_an_error() {
-        let schema = crate::parser::parse_schema(r#"
+        let schema = crate::parser::parse_schema(
+            r#"
             entity User { id: uuid primary, }
             entity Post { id: uuid primary, author: User, }
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
 
         let err = generate_sql(&Query::new("Post").include("author"), &schema).unwrap_err();
-        assert!(matches!(err, SqlGenError::MissingForeignKey { .. }), "{:?}", err);
+        assert!(
+            matches!(err, SqlGenError::MissingForeignKey { .. }),
+            "{:?}",
+            err
+        );
     }
 
     #[test]
     fn test_belongs_to_ambiguous_key_is_an_error() {
-        let schema = crate::parser::parse_schema(r#"
+        let schema = crate::parser::parse_schema(
+            r#"
             entity User {
                 id: uuid primary,
                 written: [Post] via author_id,
@@ -778,10 +992,16 @@ mod tests {
                 reviewer_id: uuid,
                 owner: User,
             }
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
 
         let err = generate_sql(&Query::new("Post").include("owner"), &schema).unwrap_err();
-        assert!(matches!(err, SqlGenError::AmbiguousForeignKey { .. }), "{:?}", err);
+        assert!(
+            matches!(err, SqlGenError::AmbiguousForeignKey { .. }),
+            "{:?}",
+            err
+        );
     }
 
     #[test]
@@ -794,12 +1014,23 @@ mod tests {
         ));
         let result = generate_sql(&query, &schema).unwrap();
 
-        assert!(result.main_query.contains("DISTINCT"), "{}", result.main_query);
         assert!(
-            result.main_query.contains("INNER JOIN \"users\" ON \"users\".\"id\" = \"posts\".\"author_id\""),
-            "{}", result.main_query
+            result.main_query.contains("DISTINCT"),
+            "{}",
+            result.main_query
         );
-        assert!(result.main_query.contains("\"users\".\"name\" = $1"), "{}", result.main_query);
+        assert!(
+            result
+                .main_query
+                .contains("INNER JOIN \"users\" ON \"users\".\"id\" = \"posts\".\"author_id\""),
+            "{}",
+            result.main_query
+        );
+        assert!(
+            result.main_query.contains("\"users\".\"name\" = $1"),
+            "{}",
+            result.main_query
+        );
     }
 
     #[test]
@@ -813,8 +1044,11 @@ mod tests {
         let result = generate_sql(&query, &schema).unwrap();
 
         assert!(
-            result.main_query.contains("INNER JOIN \"posts\" ON \"posts\".\"author_id\" = \"users\".\"id\""),
-            "{}", result.main_query
+            result
+                .main_query
+                .contains("INNER JOIN \"posts\" ON \"posts\".\"author_id\" = \"users\".\"id\""),
+            "{}",
+            result.main_query
         );
     }
 
@@ -835,8 +1069,16 @@ mod tests {
     fn test_generated_sql_json_round_trip() {
         let schema = test_schema();
         let query = Query::new("User")
-            .filter(FilterExpr::condition("age", ComparisonOp::Gt, FilterValue::Int(1)))
-            .filter(FilterExpr::condition("age", ComparisonOp::Eq, FilterValue::Null))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Gt,
+                FilterValue::Int(1),
+            ))
+            .filter(FilterExpr::condition(
+                "age",
+                ComparisonOp::Eq,
+                FilterValue::Null,
+            ))
             .include("orders");
         let result = generate_sql(&query, &schema).unwrap();
 

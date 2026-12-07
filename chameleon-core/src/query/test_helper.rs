@@ -10,26 +10,38 @@ pub fn test_schema() -> Schema {
     user.add_field(Field {
         name: "id".to_string(),
         field_type: FieldType::UUID,
-        nullable: false, unique: false, primary_key: true,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: true,
+        default: None,
+        backend: None,
     });
     user.add_field(Field {
         name: "email".to_string(),
         field_type: FieldType::String,
-        nullable: false, unique: true, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: true,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     user.add_field(Field {
         name: "name".to_string(),
         field_type: FieldType::String,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     user.add_field(Field {
         name: "age".to_string(),
         field_type: FieldType::Int,
-        nullable: true, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: true,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     user.add_relation(Relation {
         name: "orders".to_string(),
@@ -45,26 +57,38 @@ pub fn test_schema() -> Schema {
     order.add_field(Field {
         name: "id".to_string(),
         field_type: FieldType::UUID,
-        nullable: false, unique: false, primary_key: true,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: true,
+        default: None,
+        backend: None,
     });
     order.add_field(Field {
         name: "total".to_string(),
         field_type: FieldType::Decimal,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     order.add_field(Field {
         name: "status".to_string(),
         field_type: FieldType::String,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     order.add_field(Field {
         name: "user_id".to_string(),
         field_type: FieldType::UUID,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     order.add_relation(Relation {
         name: "user".to_string(),
@@ -87,26 +111,38 @@ pub fn test_schema() -> Schema {
     item.add_field(Field {
         name: "id".to_string(),
         field_type: FieldType::UUID,
-        nullable: false, unique: false, primary_key: true,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: true,
+        default: None,
+        backend: None,
     });
     item.add_field(Field {
         name: "quantity".to_string(),
         field_type: FieldType::Int,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     item.add_field(Field {
         name: "price".to_string(),
         field_type: FieldType::Decimal,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     item.add_field(Field {
         name: "order_id".to_string(),
         field_type: FieldType::UUID,
-        nullable: false, unique: false, primary_key: false,
-        default: None, backend: None,
+        nullable: false,
+        unique: false,
+        primary_key: false,
+        default: None,
+        backend: None,
     });
     item.add_relation(Relation {
         name: "order".to_string(),
