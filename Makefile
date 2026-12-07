@@ -2,7 +2,7 @@
 # (chameleon/Makefile for Go, cargo for the Rust core); this file only delegates.
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-core test-go test-integration test-all clean tag
+.PHONY: help build test test-core test-go test-integration test-all sanity sanity-full clean tag
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -25,6 +25,12 @@ test-integration: ## Go integration tests against PostgreSQL 16 (needs Docker wi
 
 test-all: test-core ## Rust tests plus all Go tests, integration included
 	$(MAKE) -C chameleon test-all
+
+sanity: ## Run what PR CI runs, offline: clippy, rustfmt, tests, gofmt, go vet (no Docker)
+	./scripts/sanity.sh
+
+sanity-full: ## sanity plus Go integration tests (Docker) and dependency audits
+	./scripts/sanity.sh --full
 
 clean: ## Remove build outputs
 	$(MAKE) -C chameleon clean

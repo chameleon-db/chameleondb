@@ -113,13 +113,14 @@ To run one Go test: `cd chameleon && CGO_LDFLAGS="-L$PWD/../chameleon-core/targe
 
 ## Quality gates
 
-Before opening a pull request:
+Before opening a pull request, run:
 
 ```bash
-cd chameleon-core && cargo fmt --check && cargo clippy --all-targets
-cd ../chameleon && gofmt -l . && go vet ./...
-cd .. && make test
+make sanity        # offline, no Docker, about a minute the first time
+make sanity-full   # also integration tests (Docker) and dependency audits
 ```
+
+`make sanity` runs what pull-request CI runs: `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `gofmt`, `go vet` and the Go unit tests. It runs every step and lists the failures at the end; `SANITY_VERBOSE=1` streams the output of each step. `make sanity-full` adds `make test-integration` (needs Docker) and the audits (`cargo audit` if installed, and `govulncheck`, which needs network access). The list lives in `scripts/sanity.sh`; keep it in step with `.github/workflows/lint.yml` and `coverage.yml`.
 
 CI (`.github/workflows/lint.yml`) runs these on every pull request:
 

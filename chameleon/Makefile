@@ -1,4 +1,7 @@
-.PHONY: build test clean run-parse run-validate test-integration test-all docker-up docker-down wait-db build-rust
+# The test recipe uses `set -o pipefail`, which dash (/bin/sh on Debian and Ubuntu) does not have.
+SHELL := /bin/bash
+
+.PHONY: build test vet fmt-check clean run-parse run-validate test-integration test-all docker-up docker-down wait-db build-rust
 
 # Env variables for tests
 TEST_DB_HOST ?= localhost
@@ -45,6 +48,18 @@ build: build-rust
 	CGO_LDFLAGS="-L$(RUST_LIB_DIR) -lchameleon -Wl,-rpath,$(RUST_LIB_DIR)" \
 	CGO_CFLAGS="-I$(RUST_INCLUDE_DIR)" \
 	go build -o bin/chameleon ./cmd/chameleon
+
+# gofmt: fail and list the files that are not formatted
+fmt-check:
+	@unformatted="$$(gofmt -l .)"; \
+	if [ -n "$$unformatted" ]; then echo "Not gofmt-formatted:"; echo "$$unformatted"; exit 1; fi
+
+# go vet needs the cgo header and the Rust library, like the tests
+vet: build-rust
+	CGO_LDFLAGS="$(CGO_TEST_LDFLAGS)" \
+	CGO_CFLAGS="$(CGO_TEST_CFLAGS)" \
+	LD_LIBRARY_PATH="$(RUST_LIB_DIR_ABS)" \
+	go vet ./...
 
 # Run tests
 test: build-rust

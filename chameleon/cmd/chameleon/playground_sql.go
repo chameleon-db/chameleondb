@@ -16,9 +16,10 @@ import (
 )
 
 var (
-	playgroundSQLInputFile string
-	playgroundSQLServeAddr string
-	playgroundSQLMu        sync.Mutex
+	playgroundSQLInputFile        string
+	playgroundSQLServeAddr        string
+	playgroundSQLAllowNonLoopback bool
+	playgroundSQLMu               sync.Mutex
 )
 
 type playgroundSQLRequest struct {
@@ -111,7 +112,8 @@ Examples:
 
 func init() {
 	playgroundSQLCmd.Flags().StringVar(&playgroundSQLInputFile, "input", "", "path to JSON payload file (if omitted, reads from stdin)")
-	playgroundSQLServeCmd.Flags().StringVar(&playgroundSQLServeAddr, "addr", ":8090", "HTTP listen address")
+	playgroundSQLServeCmd.Flags().StringVar(&playgroundSQLServeAddr, "addr", playgroundDefaultAddr, "HTTP listen address (loopback only unless --allow-non-loopback)")
+	playgroundSQLServeCmd.Flags().BoolVar(&playgroundSQLAllowNonLoopback, "allow-non-loopback", false, "allow a listen address that is not loopback (no TLS: use a reverse proxy)")
 
 	playgroundSQLCmd.AddCommand(playgroundSQLServeCmd)
 	rootCmd.AddCommand(playgroundSQLCmd)
@@ -123,23 +125,39 @@ var playgroundSQLServeCmd = &cobra.Command{
 	Long: `Run a local HTTP server that receives schema+query JSON and returns SQL.
 
 Endpoints:
-  GET  /healthz
-  POST /compile
+  GET  /healthz   no token
+  POST /compile   requires "Authorization: Bearer <token>"
 
-This mode is intentionally simple for MVP playground usage and serializes
-compile requests with a process-level mutex.`,
+The server listens on 127.0.0.1:8090 by default and refuses any address that
+is not loopback unless --allow-non-loopback is given. It has no TLS: if you
+expose it, put a TLS-terminating reverse proxy in front.
+
+The token is read from the CHAMELEON_PLAYGROUND_TOKEN environment variable
+(at least 16 characters). If it is not set, a random token is generated and
+printed once on stderr when the server starts.
+
+It does not connect to a database. This mode is intentionally simple for
+MVP playground usage and serializes compile requests with a process-level
+mutex.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		handler := newPlaygroundSQLHTTPHandler()
-
-		printInfo("Playground SQL server listening on %s", playgroundSQLServeAddr)
-		printInfo("POST /compile")
-
-		srv := &http.Server{
-			Addr:    playgroundSQLServeAddr,
-			Handler: handler,
+		plan, err := preparePlaygroundServer(playgroundSQLServeAddr, playgroundSQLAllowNonLoopback)
+		if err != nil {
+			return err
 		}
 
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		printInfo("Playground SQL server listening on %s", plan.Server.Addr)
+		printInfo("POST /compile (Authorization: Bearer <token>)")
+		if plan.TokenGenerated {
+			// Shown once, on stderr, so it is not mixed with output that gets piped.
+			fmt.Fprintf(os.Stderr, "Token for this run: %s\n", plan.Token)
+		} else {
+			printInfo("Token read from %s", playgroundTokenEnv)
+		}
+		if !plan.Loopback {
+			printWarning("Listening on a non-loopback address without TLS. Anyone who can reach it and has the token can use it.")
+		}
+
+		if err := plan.Server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			return fmt.Errorf("playground SQL server error: %w", err)
 		}
 
