@@ -88,14 +88,14 @@ func TestConnectionStringQuotesSpecialCharacters(t *testing.T) {
 }
 
 func TestParseConnectionStringSSLMode(t *testing.T) {
-	config, err := ParseConnectionString("postgresql://u:p@host:5433/db?sslmode=require&sslrootcert=/ca.pem&connect_timeout=5")
+	config, err := ParseConnectionString("postgresql://u:p@host:5433/db?sslmode=require&sslrootcert=/ca.pem&sslcert=/client.crt&sslkey=/client.key&connect_timeout=5")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if config.SSLMode != "require" {
 		t.Errorf("SSLMode = %q", config.SSLMode)
 	}
-	if config.Params != "connect_timeout=5&sslrootcert=%2Fca.pem" {
+	if config.Params != "connect_timeout=5&sslcert=%2Fclient.crt&sslkey=%2Fclient.key&sslrootcert=%2Fca.pem" {
 		t.Errorf("Params = %q", config.Params)
 	}
 	if strings.Contains(config.Params, "sslmode") {
