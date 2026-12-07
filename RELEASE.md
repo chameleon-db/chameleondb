@@ -1,6 +1,6 @@
 # ChameleonDB releases
 
-**Current release: [v1.4.0-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.4.0-alpha)** (2026-12-05)
+**Current release: [v1.4.1-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.4.1-alpha)** (2026-12-07)
 
 This page is the overview of the current release: what it contains, what works, what does not, how to install it and what we are working on. The complete, version-by-version list of changes is the [CHANGELOG](CHANGELOG.md).
 
@@ -17,7 +17,18 @@ This page is the overview of the current release: what it contains, what works, 
 | **Security** | Report vulnerabilities privately, see [SECURITY.md](SECURITY.md) |
 | **Documentation** | [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 
-## In this release: v1.4.0-alpha
+## In this release: v1.4.1-alpha
+
+A maintenance release. No schema, vault or SQL changes; no migration is needed. Upgrade to get binaries built with a patched Go toolchain and updated dependencies.
+
+- **Go 1.26.11 or newer** is needed to build from source or to use the Go library (was 1.25.6). Release binaries are built with Go 1.26.11. `pgx` is v5.9.2 and `golang.org/x/text` is v0.41.0.
+- **`playground-sql serve`** listens on `127.0.0.1:8090` by default, refuses other addresses unless `--allow-non-loopback` is given, and requires a bearer token (`CHAMELEON_PLAYGROUND_TOKEN`, or one printed at start). Scripts that called it without a token must send one.
+- The FFI turns more invalid input (NULL, bad UTF-8, malformed JSON) and internal panics into errors.
+- CI checks every pull request with `clippy`, `gofmt` and `go vet`, and reports `cargo audit` and `govulncheck`; `make sanity` runs the same checks locally.
+
+Details are in the [CHANGELOG](CHANGELOG.md).
+
+## Previous release: v1.4.0-alpha
 
 **This release is breaking for projects that already applied a schema. Read the migration notes in the [CHANGELOG](CHANGELOG.md) before upgrading.**
 
@@ -29,7 +40,7 @@ This page is the overview of the current release: what it contains, what works, 
 - The Go connector honors `sslmode` and the other connection-string parameters, and the default is now `prefer`.
 - Fixes: out-of-range integer literals no longer crash the parser, parse errors report the right position, and the FFI turns internal panics into errors.
 
-## Previous release: v1.3.3-alpha
+## Earlier: v1.3.3-alpha
 
 A fix for editor integrations: `chameleon check --json` works again with its own editor format. No migration was needed. Details are in the [CHANGELOG](CHANGELOG.md).
 
@@ -83,7 +94,7 @@ A failed first `migrate --apply` (database unreachable, or migration rejected) c
 - **`vector(N)`** needs the pgvector extension. ChameleonDB does not install it, and on a database without it `migrate --apply` fails with `type "vector" does not exist` (exit 8). Run `CREATE EXTENSION vector` first if you use the type.
 - **Parser messages** can show internal token numbers (`Token(20, "entity")`), and an unclosed block can get the hint "Did you mean 'entity'?".
 - **`introspect` without a vault** skips the mode check (it prints a warning). Inside a project in `readonly` mode it is blocked.
-- **Developer server** (`playground-sql serve`) is for local use only. Do not expose it to a network.
+- **Developer server** (`playground-sql serve`) is for local use. It listens on loopback and needs a token, but it has no TLS: do not expose it to a network unless it is behind a TLS-terminating reverse proxy.
 
 ## What we are working on
 
@@ -134,7 +145,7 @@ You need Go 1.26.11 or newer, a stable Rust toolchain, a C compiler and `make`.
 
 ```bash
 chameleon version
-# ChameleonDB v1.4.0-alpha
+# ChameleonDB v1.4.1-alpha
 ```
 
 ## Try it
@@ -157,6 +168,8 @@ Use a test database. See the [documentation](https://docs.chameleondb.dev) for t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v1.4.1-alpha](CHANGELOG.md) | 2026-12-07 | Go 1.26.11 and updated dependencies, FFI hardening, `playground-sql serve` on loopback with a token, PR checks in CI, `make sanity` |
+| [v1.4.0-alpha](CHANGELOG.md) | 2026-12-05 | Table names and types as contracts (breaking for applied schemas), canonical schema digest, pure `migrate` preview, TLS `sslmode` honored |
 | [v1.3.3-alpha](CHANGELOG.md) | 2026-12-02 | `check --json` works again (editor format) |
 | [v1.3.2-alpha](CHANGELOG.md) | 2026-11-29 | Contributor License Agreement, open-core boundary (ADR-0014), trademark policy, license notices and third-party licenses in every release archive |
 | [v1.3.1-alpha](CHANGELOG.md) | 2026-11-29 | A failed first apply can be retried in `readonly` mode, `--set-mode` works after a dry run, example schemas checked in CI, CI fails on Go unit test failures |
