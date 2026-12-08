@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func testConfig() engine.ConnectorConfig {
 		Port:     getEnvInt("CHAMELEON_TEST_DB_PORT", 5433),
 		Database: getEnv("CHAMELEON_TEST_DB_NAME", "chameleon_test"),
 		User:     getEnv("CHAMELEON_TEST_DB_USER", "postgres"),
-		Password: getEnv("CHAMELEON_TEST_DB_PASS", "postgres"),
+		Password: getEnv("CHAMELEON_TEST_DB_PASS", ""), // no default: see requireTestDatabase
 		MaxConns: 5,
 		MinConns: 1,
 	}
@@ -193,6 +194,8 @@ func skipIfNoDocker(t *testing.T) {
 		t.Skip("Skipping integration test (SKIP_INTEGRATION set)")
 	}
 
+	requireTestDatabase(t, testConfig())
+
 	// Try to connect to test DB with retries to avoid startup race conditions.
 	config := testConfig()
 	connStr := config.ConnectionString()
@@ -211,11 +214,32 @@ func skipIfNoDocker(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	}
 
-	t.Skipf("Docker not available or test DB not running: %v", lastErr)
+	t.Skipf("test database not reachable (run make test-integration, or see DEVELOPERS.md): %v", lastErr)
+}
+
+func requireTestDatabase(t *testing.T, config engine.ConnectorConfig) {
+	t.Helper()
+
+	if err := validateTestDatabase(config, os.Getenv("CHAMELEON_TEST_DB_ALLOW_DESTRUCTIVE") == "1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func validateTestDatabase(config engine.ConnectorConfig, allowDestructive bool) error {
+	if config.Password == "" {
+		return fmt.Errorf("CHAMELEON_TEST_DB_PASS is not set. Use `make test-integration` (it generates one), " +
+			"or set CHAMELEON_TEST_DB_* for an existing database; see DEVELOPERS.md")
+	}
+	if !strings.HasSuffix(config.Database, "_test") && !allowDestructive {
+		return fmt.Errorf("refusing to run: the tests drop and recreate the public schema, so the database name "+
+			"must end in _test (got %q)", config.Database)
+	}
+	return nil
 }
 
 func cleanupDatabase(t *testing.T, ctx context.Context, config engine.ConnectorConfig) {
 	t.Helper()
+	requireTestDatabase(t, config)
 
 	conn, err := pgx.Connect(ctx, config.ConnectionString())
 	if err != nil {
