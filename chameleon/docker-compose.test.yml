@@ -4,12 +4,14 @@ services:
     environment:
       POSTGRES_DB: ${CHAMELEON_TEST_DB_NAME:-chameleon_test}
       POSTGRES_USER: ${CHAMELEON_TEST_DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${CHAMELEON_TEST_DB_PASS:-postgres}
+      # No default: `make test-integration` generates a random password for each run.
+      POSTGRES_PASSWORD: ${CHAMELEON_TEST_DB_PASS:?set CHAMELEON_TEST_DB_PASS, or use make test-integration}
     ports:
-      - "${CHAMELEON_TEST_DB_PORT:-5433}:5432"
+      # Loopback only: the database is a throwaway test fixture, not a service.
+      - "127.0.0.1:${CHAMELEON_TEST_DB_PORT:-5433}:5432"
 
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d chameleon_test"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
       timeout: 3s
       retries: 10

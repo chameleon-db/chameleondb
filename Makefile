@@ -20,7 +20,7 @@ test-core: ## Rust core tests (cargo test)
 test-go: ## Go unit tests (builds the Rust library first)
 	$(MAKE) -C chameleon test
 
-test-integration: ## Go integration tests against PostgreSQL 16 (needs Docker with Compose)
+test-integration: ## Go integration tests (Docker Compose or TEST_DB_EXTERNAL=1)
 	$(MAKE) -C chameleon test-integration
 
 test-all: test-core ## Rust tests plus all Go tests, integration included
