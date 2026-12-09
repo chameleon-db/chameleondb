@@ -40,10 +40,7 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
     // ===== ENTITIES =====
     // Rastrear índices de aparición
     for (i, entity) in schema.entities.iter().enumerate() {
-        entity_names
-            .entry(entity.name.clone())
-            .or_insert_with(Vec::new)
-            .push(i);
+        entity_names.entry(entity.name.clone()).or_default().push(i);
     }
 
     // Detectar duplicados
@@ -70,10 +67,7 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
         let mut field_names: HashMap<String, Vec<usize>> = HashMap::new();
 
         for (i, field) in entity.sorted_fields().into_iter().enumerate() {
-            field_names
-                .entry(field.name.clone())
-                .or_insert_with(Vec::new)
-                .push(i);
+            field_names.entry(field.name.clone()).or_default().push(i);
         }
 
         let mut named: Vec<(&String, &Vec<usize>)> = field_names.iter().collect();
@@ -176,14 +170,13 @@ mod tests {
     use super::*;
     use crate::ast::*;
 
+    // Test helper types: (name, primary, unique, annotation) of a field, etc.
+    type FieldSpec<'a> = (&'a str, FieldType, bool, bool, Option<BackendAnnotation>);
+    type RelationSpec<'a> = (&'a str, RelationKind, &'a str, Option<&'a str>);
+    type EntitySpec<'a> = (&'a str, Vec<FieldSpec<'a>>, Vec<RelationSpec<'a>>);
+
     // Helper para construir schemas en tests
-    fn build_schema(
-        entities: Vec<(
-            &str,
-            Vec<(&str, FieldType, bool, bool, Option<BackendAnnotation>)>,
-            Vec<(&str, RelationKind, &str, Option<&str>)>,
-        )>,
-    ) -> Schema {
+    fn build_schema(entities: Vec<EntitySpec<'_>>) -> Schema {
         let mut schema = Schema::new();
 
         for (name, fields, relations) in entities {

@@ -102,6 +102,17 @@ struct ValidationResultJson {
 
 /// Validate a schema (checks relations, constraints, etc.)
 /// Returns JSON with structured errors
+///
+/// # Safety
+///
+/// - `input` must be null or point to a NUL-terminated string that stays valid
+///   for the whole call. It is only read. A null pointer or invalid UTF-8 gives
+///   `InternalError`.
+/// - `error_out` must be null or point to a writable `*mut c_char`. The result
+///   (a JSON document) is returned through it, so a null `error_out` gives
+///   `InternalError`. On `Ok`, `ValidationError`, `ParseError` and on most
+///   errors the pointer is set to a string owned by this library; the caller
+///   must release it with [`chameleon_free_string`] exactly once.
 #[no_mangle]
 pub unsafe extern "C" fn chameleon_validate_schema(
     input: *const c_char,
@@ -109,6 +120,11 @@ pub unsafe extern "C" fn chameleon_validate_schema(
 ) -> ChameleonResult {
     if input.is_null() {
         set_error(error_out, "Input is null");
+        return ChameleonResult::InternalError;
+    }
+    // The result is returned through `error_out`; without it there is
+    // nowhere to put it.
+    if error_out.is_null() {
         return ChameleonResult::InternalError;
     }
 
@@ -145,11 +161,11 @@ pub unsafe extern "C" fn chameleon_validate_schema(
                 match CString::new(json) {
                     Ok(c_str) => {
                         *error_out = c_str.into_raw();
-                        return ChameleonResult::Ok;
+                        ChameleonResult::Ok
                     }
                     Err(_) => {
                         set_error(error_out, "Failed to convert JSON to C string");
-                        return ChameleonResult::InternalError;
+                        ChameleonResult::InternalError
                     }
                 }
             } else {
@@ -175,11 +191,11 @@ pub unsafe extern "C" fn chameleon_validate_schema(
                 match CString::new(json) {
                     Ok(c_str) => {
                         *error_out = c_str.into_raw();
-                        return ChameleonResult::ValidationError;
+                        ChameleonResult::ValidationError
                     }
                     Err(_) => {
                         set_error(error_out, "Failed to convert JSON to C string");
-                        return ChameleonResult::InternalError;
+                        ChameleonResult::InternalError
                     }
                 }
             }
@@ -219,11 +235,11 @@ pub unsafe extern "C" fn chameleon_validate_schema(
             match CString::new(json) {
                 Ok(c_str) => {
                     *error_out = c_str.into_raw();
-                    return ChameleonResult::ParseError;
+                    ChameleonResult::ParseError
                 }
                 Err(_) => {
                     set_error(error_out, "Failed to convert JSON to C string");
-                    return ChameleonResult::InternalError;
+                    ChameleonResult::InternalError
                 }
             }
         }
@@ -231,6 +247,13 @@ pub unsafe extern "C" fn chameleon_validate_schema(
 }
 
 /// Free a string allocated by Rust
+///
+/// # Safety
+///
+/// `s` must be null or a pointer previously returned by this library through an
+/// output parameter (for example `error_out`), and it must not have been freed
+/// before. After the call the pointer is dangling and must not be used. Pointers
+/// not allocated by this library (or freed twice) are undefined behaviour.
 #[no_mangle]
 pub unsafe extern "C" fn chameleon_free_string(s: *mut c_char) {
     if !s.is_null() {
@@ -246,6 +269,16 @@ pub extern "C" fn chameleon_version() -> *const c_char {
 }
 
 /// Generate SQL from a query JSON + schema JSON
+///
+/// # Safety
+///
+/// - `query_json` and `schema_json` must be null or point to NUL-terminated
+///   strings that stay valid for the whole call. They are only read. A null
+///   pointer, invalid UTF-8 or malformed JSON gives `InternalError`.
+/// - `error_out` must be null or point to a writable `*mut c_char`. The generated
+///   SQL is returned through it, so a null `error_out` gives `InternalError`. When
+///   the pointer is set, the string is owned by this library and the caller must
+///   release it with [`chameleon_free_string`] exactly once.
 #[no_mangle]
 pub unsafe extern "C" fn chameleon_generate_sql(
     query_json: *const c_char,
@@ -324,6 +357,16 @@ pub unsafe extern "C" fn chameleon_generate_sql(
 }
 
 /// Generate migration SQL from a schema JSON
+///
+/// # Safety
+///
+/// - `schema_json` must be null or point to a NUL-terminated string that stays
+///   valid for the whole call. It is only read. A null pointer, invalid UTF-8 or
+///   malformed JSON gives `InternalError`.
+/// - `error_out` must be null or point to a writable `*mut c_char`. The migration
+///   SQL is returned through it, so a null `error_out` gives `InternalError`. When
+///   the pointer is set, the string is owned by this library and the caller must
+///   release it with [`chameleon_free_string`] exactly once.
 #[no_mangle]
 pub unsafe extern "C" fn chameleon_generate_migration(
     schema_json: *const c_char,
@@ -807,6 +850,28 @@ mod tests {
     fn schema_json(source: &str) -> CString {
         let schema = crate::parser::parse_schema(source).unwrap();
         CString::new(serde_json::to_string(&schema).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn test_validate_schema_ffi_null_error_out_is_an_error_not_a_crash() {
+        let valid = CString::new("entity A { id: uuid primary, }").unwrap();
+        let invalid = CString::new("entity A { id: uuid primary, b: Missing, }").unwrap();
+        unsafe {
+            // Valid, invalid and unparsable schemas all report through
+            // `error_out`; without it each must return an error.
+            for input in [&valid, &invalid, &CString::new("entity {").unwrap()] {
+                assert_eq!(
+                    chameleon_validate_schema(input.as_ptr(), ptr::null_mut()),
+                    ChameleonResult::InternalError
+                );
+            }
+            let mut out: *mut c_char = ptr::null_mut();
+            assert_eq!(
+                chameleon_validate_schema(ptr::null(), &mut out),
+                ChameleonResult::InternalError
+            );
+            chameleon_free_string(out);
+        }
     }
 
     #[test]

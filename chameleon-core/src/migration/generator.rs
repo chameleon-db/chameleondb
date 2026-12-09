@@ -82,7 +82,7 @@ fn generate_create_table(
 
         // DEFAULT
         if let Some(default) = &field.default {
-            col.push_str(&format!(" DEFAULT {}", to_postgres_default(&default)));
+            col.push_str(&format!(" DEFAULT {}", to_postgres_default(default)));
         }
 
         columns.push(col);

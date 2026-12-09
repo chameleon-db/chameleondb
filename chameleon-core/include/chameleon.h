@@ -29,11 +29,29 @@ char *chameleon_parse_schema(const char *input, char **error_out);
 /**
  * Validate a schema (checks relations, constraints, etc.)
  * Returns JSON with structured errors
+ *
+ * # Safety
+ *
+ * - `input` must be null or point to a NUL-terminated string that stays valid
+ *   for the whole call. It is only read. A null pointer or invalid UTF-8 gives
+ *   `InternalError`.
+ * - `error_out` must be null or point to a writable `*mut c_char`. The result
+ *   (a JSON document) is returned through it, so a null `error_out` gives
+ *   `InternalError`. On `Ok`, `ValidationError`, `ParseError` and on most
+ *   errors the pointer is set to a string owned by this library; the caller
+ *   must release it with [`chameleon_free_string`] exactly once.
  */
 enum ChameleonResult chameleon_validate_schema(const char *input, char **error_out);
 
 /**
  * Free a string allocated by Rust
+ *
+ * # Safety
+ *
+ * `s` must be null or a pointer previously returned by this library through an
+ * output parameter (for example `error_out`), and it must not have been freed
+ * before. After the call the pointer is dangling and must not be used. Pointers
+ * not allocated by this library (or freed twice) are undefined behaviour.
  */
 void chameleon_free_string(char *s);
 
@@ -44,6 +62,16 @@ const char *chameleon_version(void);
 
 /**
  * Generate SQL from a query JSON + schema JSON
+ *
+ * # Safety
+ *
+ * - `query_json` and `schema_json` must be null or point to NUL-terminated
+ *   strings that stay valid for the whole call. They are only read. A null
+ *   pointer, invalid UTF-8 or malformed JSON gives `InternalError`.
+ * - `error_out` must be null or point to a writable `*mut c_char`. The generated
+ *   SQL is returned through it, so a null `error_out` gives `InternalError`. When
+ *   the pointer is set, the string is owned by this library and the caller must
+ *   release it with [`chameleon_free_string`] exactly once.
  */
 enum ChameleonResult chameleon_generate_sql(const char *query_json,
                                             const char *schema_json,
@@ -51,6 +79,16 @@ enum ChameleonResult chameleon_generate_sql(const char *query_json,
 
 /**
  * Generate migration SQL from a schema JSON
+ *
+ * # Safety
+ *
+ * - `schema_json` must be null or point to a NUL-terminated string that stays
+ *   valid for the whole call. It is only read. A null pointer, invalid UTF-8 or
+ *   malformed JSON gives `InternalError`.
+ * - `error_out` must be null or point to a writable `*mut c_char`. The migration
+ *   SQL is returned through it, so a null `error_out` gives `InternalError`. When
+ *   the pointer is set, the string is owned by this library and the caller must
+ *   release it with [`chameleon_free_string`] exactly once.
  */
 enum ChameleonResult chameleon_generate_migration(const char *schema_json, char **error_out);
 

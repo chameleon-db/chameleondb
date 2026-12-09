@@ -70,14 +70,14 @@ pub fn check_annotations(schema: &Schema) -> Vec<TypeCheckError> {
         for field in entity.sorted_fields() {
             if let Some(annotation) = &field.backend {
                 // 1. @vector solo con tipo vector(N)
-                if *annotation == BackendAnnotation::Vector {
-                    if !matches!(field.field_type, FieldType::Vector(_)) {
-                        errors.push(TypeCheckError::InvalidVectorAnnotation {
-                            entity: entity.name.clone(),
-                            field: field.name.clone(),
-                            actual_type: format!("{:?}", field.field_type),
-                        });
-                    }
+                if *annotation == BackendAnnotation::Vector
+                    && !matches!(field.field_type, FieldType::Vector(_))
+                {
+                    errors.push(TypeCheckError::InvalidVectorAnnotation {
+                        entity: entity.name.clone(),
+                        field: field.name.clone(),
+                        actual_type: format!("{:?}", field.field_type),
+                    });
                 }
 
                 // 2. Primary keys no pueden tener annotations

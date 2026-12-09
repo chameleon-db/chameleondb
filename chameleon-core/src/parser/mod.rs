@@ -204,12 +204,9 @@ fn add_suggestions(mut detail: ParseErrorDetail) -> ParseErrorDetail {
                 "Missing closing brace. Check that all entities are properly closed.".to_string(),
             );
         }
-    } else if detail.message.contains("Unexpected end of file") {
-        if detail.suggestion.is_none() {
-            detail.suggestion = Some(
-                "The file ended unexpectedly. You may be missing a closing brace }".to_string(),
-            );
-        }
+    } else if detail.message.contains("Unexpected end of file") && detail.suggestion.is_none() {
+        detail.suggestion =
+            Some("The file ended unexpectedly. You may be missing a closing brace }".to_string());
     }
 
     detail
