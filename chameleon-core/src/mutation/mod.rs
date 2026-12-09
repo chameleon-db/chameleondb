@@ -67,12 +67,10 @@ fn generate_insert_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
     let mut placeholders = Vec::new();
     let mut params = Vec::new();
 
-    let mut param_index = 1;
-    for (field_name, column) in quoted {
+    for (i, (field_name, column)) in quoted.into_iter().enumerate() {
         columns.push(column);
-        placeholders.push(format!("${}", param_index));
+        placeholders.push(format!("${}", i + 1));
         params.push(field_name);
-        param_index += 1;
     }
 
     let table_name = match quoted_table(entity) {
@@ -181,12 +179,10 @@ fn generate_delete_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
 
     let mut where_parts = Vec::new();
     let mut params = Vec::new();
-    let mut param_index = 1;
 
-    for (filter_field, column) in quoted_filters {
-        where_parts.push(format!("{}=${}", column, param_index));
+    for (i, (filter_field, column)) in quoted_filters.into_iter().enumerate() {
+        where_parts.push(format!("{}=${}", column, i + 1));
         params.push(filter_field);
-        param_index += 1;
     }
 
     let table_name = match quoted_table(entity) {

@@ -112,6 +112,12 @@ pub struct BackendCapabilities {
     pub fallback: Option<BackendAnnotation>, // ej: @cache fallback a OLTP
 }
 
+impl Default for Schema {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Schema {
     pub fn new() -> Self {
         Schema {
