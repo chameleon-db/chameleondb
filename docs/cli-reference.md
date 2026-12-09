@@ -15,7 +15,7 @@ Dispositions: **keep** (core to the vision), **rework** (keep the name, change b
 | `migrate` | Manage database migrations | rework | Becomes plan/apply with risk classification; destructive changes gated |
 | `journal schema [version]` | Show schema version history (vault) | keep | Shows the schema digest of each version since v1.4.0 |
 | `journal migrations` | Show migration history | keep | |
-| `journal last [n]`, `journal errors` | Last journal entries; error entries | keep | Journal becomes part of the audit trail |
+| `journal last [n]`, `journal errors` | Last journal entries; error entries | keep | Stays a local, editable operation log; not a compliance record |
 | `introspect <database-url>` | Generate a schema from an existing database | keep | Core of observe/drift; define the supported subset first |
 | `verify` | Verify vault integrity: each snapshot against its content hash; the merged schema against the current version (by schema digest) | rework | Extend to verify control level and drift; state the threat model |
 | `status` | Show status | keep | |

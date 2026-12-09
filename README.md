@@ -12,7 +12,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16484/badge)](https://www.bestpractices.dev/projects/16484)
 
 
-[ 🇺🇸 Documentation](docs/en/README.md) • [🇪🇸 Spanish documentation](docs/sp/README.md) • [Examples](https://github.com/chameleon-db/chameleon-examples) • [Discord](https://chameleondb.dev/discord)
+[ 🇺🇸 Documentation](docs/en/README.md) • [🇪🇸 Documentación en español](docs/es/README.md) • [Examples](https://github.com/chameleon-db/chameleon-examples) • [Discord](https://chameleondb.dev/discord)
 
 </div>
 
@@ -219,7 +219,7 @@ See the [CLI reference](docs/cli-reference.md) for the current state and propose
 
 | Document | Contents |
 |---|---|
-| [Documentation index](docs/en/README.md) | User documentation |
+| [Documentation index](docs/en/README.md) ([español](docs/es/README.md)) | Short guides and the security model; the reference is on [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 | [Product definition](docs/product-definition.md) | Scope, horizons, principles |
 | [Vision and foundations](docs/vision-and-foundations.md) | Long-term concepts |
 | [Architecture overview](docs/architecture/overview.md) | Current architecture and target |

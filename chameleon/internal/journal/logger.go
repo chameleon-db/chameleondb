@@ -23,7 +23,8 @@ type Entry struct {
 	Duration  int64                  `json:"duration_ms,omitempty"`
 }
 
-// Logger is an append-only journal logger
+// Logger appends entries to the operation journal. The journal is made of
+// plain local files: it records what the CLI did and is not tamper-proof.
 type Logger struct {
 	journalDir string
 	mu         sync.Mutex

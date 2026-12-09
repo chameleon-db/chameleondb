@@ -14,7 +14,7 @@
 
 - [ ] Acceptance criteria of the issue are met
 - [ ] Tests added or updated, including failure cases
-- [ ] Documentation updated (English); no claims beyond what is implemented
+- [ ] Documentation updated; no claims beyond what is implemented. Reference docs (commands, schema language, queries) go to the documentation site repository (https://docs.chameleondb.dev); `docs/en/SECURITY.md` (and its Spanish translation `docs/es/SECURITY.md`) and the ADRs are changed in this repository
 - [ ] No vulnerability details, secrets or real connection strings included
 - [ ] ADR added or updated if this changes an architectural decision
 
