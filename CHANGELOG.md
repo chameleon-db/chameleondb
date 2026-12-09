@@ -8,6 +8,15 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Fixed
+- `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
+
+### Changed
+- FFI functions document their pointer, ownership and error contracts (`# Safety`). `cargo clippy --all-targets` reports no warnings.
+
+### Changed
+- Documentation: reference documentation now lives on docs.chameleondb.dev. `docs/en` and `docs/es` keep the introduction, the quick start and the security model. `docs/sp` was renamed to `docs/es`; the Spanish security model was translated from the current English text.
+
 ---
 
 ## [v1.4.1] - 2026-12-07
