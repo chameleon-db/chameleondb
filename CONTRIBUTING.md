@@ -25,7 +25,7 @@ See [DEVELOPERS.md](DEVELOPERS.md).
 2. Keep the change focused. One pull request, one purpose.
 3. Add or update tests, including failure cases.
 4. Run the checks described in [DEVELOPERS.md](DEVELOPERS.md#quality-gates).
-5. Update documentation in English in the same change. Do not describe behaviour that is not implemented ([ADR-0002](docs/adr/0002-honest-claims-policy.md)).
+5. Update documentation in the same change: the security model (`docs/en/SECURITY.md`, with its Spanish translation in `docs/es/`) and the ADRs live in this repository; the reference documentation lives in the documentation site repository. Do not describe behaviour that is not implemented ([ADR-0002](docs/adr/0002-honest-claims-policy.md)).
 6. Open a pull request using the template and link the issue.
 
 ## Commit messages

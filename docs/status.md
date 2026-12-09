@@ -28,9 +28,16 @@ Commit `5798dc8` plus the E1-03 / E1-09 / E0-01 changes (the pull request that a
 
 ## Original inspection
 
-The first inspection of the project predates this file. Its date, commit reference and findings are kept in a private report and are not reproduced here. A result from that report is not a current result: anything in it that mentions an environment limit (for example a toolchain that could not build) is not a statement about the present state of the code.
+| Item | Value |
+|---|---|
+| Review date | 2026-10-23 |
+| Commit reviewed | `3c052ea` (2026-03-13, "Add comprehensive tests for mutation errors and schema debug helpers") |
+| Repositories reviewed | `chameleon-db/chameleondb` and `chameleon-db/chameleon-examples` |
+
+The report itself is private. Its findings are not reproduced here, and this file does not say which ones were reproduced, fixed or are still open: that is tracked in the issues and, for security-relevant ones, privately. Its test results are reported by the developer and have no execution record in this repository. A result from that report is not a current result: anything in it that mentions an environment limit (for example a toolchain that could not build) is not a statement about the present state of the code.
+
+The reviewed commit is about nine months older than the execution record below, and the code has changed a lot since (v1.4.0-alpha and v1.4.1-alpha). The two sections are separate on purpose: the execution record is the current baseline.
 
 ## Open
 
-- Integration test, `cargo audit` and `govulncheck` results for a recent commit are not recorded here yet. The first CI run of `lint.yml` produces the audit results.
-- This file does not yet carry the date and commit of the original inspection (E0-08 asks for them).
+- The record above is the 2026-12-06 run. Later runs (the CI workflows and `make sanity-full`, which also runs the integration tests, `cargo audit` and `govulncheck`) are recorded by their workflow results, not in this file. Add a new dated entry here when a run is worth keeping.
