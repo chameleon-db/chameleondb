@@ -9,6 +9,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 ## [Unreleased]
 
 ### Breaking changes
+- Building from source or using the Go library now requires Go 1.26.12 or newer.
 - v1.5 quotes identifiers and preserves case. PostgreSQL folded an unquoted
   v1.4 field like `displayName` to `displayname`. A v1.5 query asks for
   `"displayName"` and fails on that table. Lowercase snake_case columns are
