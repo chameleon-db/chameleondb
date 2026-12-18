@@ -1,4 +1,4 @@
-//! Canonical schema model and digest, format `chm1` (ADR-0005).
+//! Canonical schema model and digest, format `chm2` (ADR-0005).
 //!
 //! The digest is the identity of a schema: two schemas that mean the same
 //! thing share it, whatever their formatting, comments or declaration order.
@@ -12,7 +12,7 @@
 //! 2. object keys are sorted (struct fields are declared alphabetically);
 //! 3. no `Debug` formatting reaches a canonical value;
 //! 4. every collection is sorted and deduplicated;
-//! 5. a changed golden digest is a format change: bump `chm1` when the
+//! 5. a changed golden digest is a format change: bump `chm2` when the
 //!    encoding or the meaning of a canonical value changes incompatibly;
 //! 6. nothing here panics on user input;
 //! 7. documentation describes an identity, not a protection.
@@ -22,7 +22,7 @@
 //!
 //! Pipeline: `ast::Schema` -> [`canonicalize`] -> [`CanonicalSchema`] ->
 //! [`CanonicalSchema::to_canonical_json`] (deterministic bytes) ->
-//! [`CanonicalSchema::digest`] (`chm1:sha256:<64 hex>`).
+//! [`CanonicalSchema::digest`] (`chm2:sha256:<64 hex>`).
 
 mod diff;
 mod from_ast;
@@ -33,7 +33,7 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
-pub use diff::{diff_storage, Difference};
+pub use diff::{diff_schema, diff_storage, DiffMode, Difference};
 pub use from_ast::canonicalize;
 pub use model::*;
 pub use vocabulary::canonical_type;
@@ -43,7 +43,7 @@ use crate::typechecker::type_check;
 
 /// Identifier of the canonical format. Change it whenever the encoding or the
 /// meaning of any canonical value changes incompatibly.
-pub const FORMAT: &str = "chm1";
+pub const FORMAT: &str = "chm2";
 
 /// Hash algorithm used by this format.
 pub const ALGORITHM: &str = "sha256";
@@ -62,11 +62,24 @@ pub enum CanonicalError {
         second: String,
     },
     /// A storage name that the database would not keep as it is.
-    InvalidStorageName { path: String, name: String },
+    InvalidStorageName {
+        path: String,
+        name: String,
+    },
     /// A relation points at an entity that does not exist.
-    UnknownEntity { path: String, entity: String },
-    /// A has-many relation on an entity without a primary key.
-    MissingPrimaryKey { path: String, entity: String },
+    UnknownEntity {
+        path: String,
+        entity: String,
+    },
+    ConflictingKeys {
+        first: String,
+        second: String,
+    },
+    /// A relation on an entity without a primary key.
+    MissingPrimaryKey {
+        path: String,
+        entity: String,
+    },
 }
 
 impl fmt::Display for CanonicalError {
@@ -92,6 +105,9 @@ impl fmt::Display for CanonicalError {
             ),
             CanonicalError::UnknownEntity { path, entity } => {
                 write!(f, "{} refers to unknown entity '{}'", path, entity)
+            }
+            CanonicalError::ConflictingKeys { first, second } => {
+                write!(f, "conflicting foreign keys at {first} and {second}")
             }
             CanonicalError::MissingPrimaryKey { path, entity } => write!(
                 f,
@@ -135,7 +151,7 @@ impl CanonicalSchema {
     }
 }
 
-/// A digest string `chm1:sha256:<64 lower-case hex digits>`.
+/// A digest string `chm2:sha256:<64 lower-case hex digits>`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SchemaDigest(String);
 
@@ -154,8 +170,9 @@ impl fmt::Display for SchemaDigest {
 /// What kind of value a stored schema hash is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DigestKind {
-    /// `chm1:sha256:<hex>`: canonical digest of this format.
+    /// `chm2:sha256:<hex>`: canonical digest of this format.
     Canonical,
+    OlderCanonical,
     /// 64 hex digits with no prefix: the current vault hash (SHA-256 of the
     /// raw file bytes).
     LegacyRawSha256,
@@ -172,6 +189,12 @@ pub fn classify_digest(value: &str) -> DigestKind {
             return DigestKind::Canonical;
         }
         return DigestKind::Unknown;
+    }
+    if value
+        .strip_prefix("chm1:sha256:")
+        .is_some_and(|hash| is_lower_hex(hash, 64))
+    {
+        return DigestKind::OlderCanonical;
     }
     if is_lower_hex(value, 64) {
         return DigestKind::LegacyRawSha256;

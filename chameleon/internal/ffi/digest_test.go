@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-var digestPattern = regexp.MustCompile(`^chm1:sha256:[0-9a-f]{64}$`)
+var digestPattern = regexp.MustCompile(`^chm2:sha256:[0-9a-f]{64}$`)
 
 func TestSchemaDigest(t *testing.T) {
 	a := "entity User {\n    id: uuid primary,\n    email: string unique,\n}\n"
