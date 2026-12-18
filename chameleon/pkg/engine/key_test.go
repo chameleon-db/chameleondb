@@ -24,8 +24,7 @@ func TestPrimaryTuple(t *testing.T) {
 	}
 	_, err = s.KeyTuple("Log", 1)
 	require.ErrorContains(t, err, "no primary key")
-	im := NewIdentityMap()
-	im.schema = s
+	im := NewIdentityMapForSchema(s)
 	rows := im.Deduplicate("Pair", []Row{{"a": "y:z", "b": "x"}, {"b": "x:y", "a": "z"}, {"a": "y:z", "b": "x"}})
 	rows[0]["changed"] = true
 	require.Nil(t, rows[1]["changed"])
@@ -33,4 +32,36 @@ func TestPrimaryTuple(t *testing.T) {
 	logs := im.Deduplicate("Log", []Row{{"id": "same"}, {"id": "same"}})
 	logs[0]["x"] = 1
 	require.Nil(t, logs[1]["x"])
+}
+
+func TestBindRelationTuples(t *testing.T) {
+	batch := EagerBatch{Fields: []string{"tenant", "code"}, Prefix: `SELECT * FROM "children" WHERE ("owner","slug") IN (`}
+	rows := []Row{{"tenant": 1, "code": "left:right"}, {"tenant": 2, "code": "other"}, {"tenant": 1, "code": "left:right"}, {"tenant": nil, "code": "none"}}
+	sql, args, err := batch.bind(rows)
+	require.NoError(t, err)
+	require.Equal(t, batch.Prefix+"($1,$2),($3,$4))", sql)
+	require.Equal(t, []any{1, "left:right", 2, "other"}, args)
+	_, _, err = batch.bind([]Row{{"tenant": 1}})
+	require.ErrorContains(t, err, "missing relation field")
+	sql, args, err = batch.bind(nil)
+	require.NoError(t, err)
+	require.Empty(t, sql)
+	require.Empty(t, args)
+}
+
+func TestIdentityFiltersBeforeConnection(t *testing.T) {
+	e := NewEngineForCLI()
+	_, err := e.LoadSchemaFromString(`entity Pair { left:int, right:int, primary (right,left); }`)
+	require.NoError(t, err)
+	key := Key{"left": 1, "right": 2}
+	plan, err := e.Query("Pair").FilterKey(key).ToSQL()
+	require.NoError(t, err)
+	require.Contains(t, plan.MainQuery, `WHERE "right" = $1 AND "left" = $2`)
+	require.Equal(t, []SQLParam{NewSQLParam(2), NewSQLParam(1)}, plan.MainParams)
+	_, err = e.Query("Pair").FilterKey(1).ToSQL()
+	require.ErrorContains(t, err, "right, left")
+	_, err = e.Update("Pair", key, key).Execute(t.Context())
+	require.ErrorContains(t, err, "one primary key")
+	_, err = e.Delete("Pair", Key{"left": 1}).Execute(t.Context())
+	require.ErrorContains(t, err, "right, left")
 }

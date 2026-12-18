@@ -108,7 +108,6 @@ func mapForeignKeyViolation(pgErr *pgconn.PgError, entity string, values map[str
 		Field:            field,
 		Value:            value,
 		ReferencedTable:  referencedTable,
-		ReferencedField:  "id", // Usually the PK
 		ReferencedEntity: referencedTable,
 		Suggestion:       fmt.Sprintf("Ensure the referenced %s exists before creating this %s", referencedTable, entity),
 	}

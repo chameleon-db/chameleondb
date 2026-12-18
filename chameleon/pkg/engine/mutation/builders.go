@@ -50,7 +50,8 @@ func (ib *InsertBuilder) Debug() engine.InsertMutation {
 
 // Execute implements engine.InsertMutation
 func (ib *InsertBuilder) Execute(ctx context.Context) (*engine.InsertResult, error) {
-	if err := ib.schema.CheckRuntimeNaming(); err != nil {
+	meta, err := ib.schema.RuntimeEntity(ib.entity)
+	if err != nil {
 		return nil, err
 	}
 	start := time.Now()
@@ -99,19 +100,9 @@ func (ib *InsertBuilder) Execute(ctx context.Context) (*engine.InsertResult, err
 		record[col.Name] = values[i]
 	}
 
-	var id interface{}
-	if len(values) > 0 {
-		id = values[0]
-		for i, col := range columns {
-			if col.Name == "id" {
-				id = values[i]
-				break
-			}
-		}
-	}
-
+	record = meta.LogicalRow(record)
 	result := &engine.InsertResult{
-		ID:       id,
+		ID:       meta.RowKey(record),
 		Record:   record,
 		Affected: 1,
 	}
@@ -142,7 +133,7 @@ func (ib *InsertBuilder) debugContext() *engine.DebugContext {
 }
 
 func (ib *InsertBuilder) generateSQL() (string, []interface{}, error) {
-	quotedTable, err := mutationTable(ib.schema, ib.entity, ib.values, nil)
+	quotedTable, meta, err := mutationTable(ib.schema, ib.entity, ib.values, nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -160,7 +151,7 @@ func (ib *InsertBuilder) generateSQL() (string, []interface{}, error) {
 	// Build placeholders and values in sorted order
 	columns := make([]string, 0, len(fields))
 	for i, field := range fields {
-		column, err := engine.QuoteIdent(field)
+		column, err := meta.QuoteColumn(field)
 		if err != nil {
 			return "", nil, fmt.Errorf("invalid field name %q", field)
 		}
@@ -186,6 +177,7 @@ func (ib *InsertBuilder) generateSQL() (string, []interface{}, error) {
 // UPDATE BUILDER
 
 type UpdateBuilder struct {
+	keyErr    error
 	schema    *engine.Schema
 	connector *engine.Connector
 	entity    string
@@ -199,8 +191,8 @@ type UpdateBuilder struct {
 	forceAll   bool
 }
 
-func NewUpdateBuilder(schema *engine.Schema, connector *engine.Connector, entity string) *UpdateBuilder {
-	return &UpdateBuilder{
+func NewUpdateBuilder(schema *engine.Schema, connector *engine.Connector, entity string, key ...any) *UpdateBuilder {
+	builder := &UpdateBuilder{
 		schema:    schema,
 		connector: connector,
 		entity:    entity,
@@ -208,11 +200,20 @@ func NewUpdateBuilder(schema *engine.Schema, connector *engine.Connector, entity
 		updates:   make(map[string]interface{}),
 		config:    engine.DefaultValidatorConfig(),
 	}
+	tuple, err := schema.MutationKey(entity, key...)
+	builder.keyErr = err
+	for i, field := range tuple.Fields {
+		builder.Filter(field, "eq", tuple.Values[i])
+	}
+	return builder
 }
 
 // Filter implements engine.UpdateMutation
 func (ub *UpdateBuilder) Filter(field string, op string, value interface{}) engine.UpdateMutation {
-	key := fmt.Sprintf("%s:%s", field, op)
+	key := fmt.Sprintf("%s:%s", field, strings.ToLower(op))
+	if _, exists := ub.filters[key]; exists {
+		ub.keyErr = fmt.Errorf("duplicate filter %s", field)
+	}
 	ub.filters[key] = value
 	return ub
 }
@@ -232,7 +233,11 @@ func (ub *UpdateBuilder) Debug() engine.UpdateMutation {
 
 // Execute implements engine.UpdateMutation
 func (ub *UpdateBuilder) Execute(ctx context.Context) (*engine.UpdateResult, error) {
-	if err := ub.schema.CheckRuntimeNaming(); err != nil {
+	if ub.keyErr != nil {
+		return nil, ub.keyErr
+	}
+	meta, err := ub.schema.RuntimeEntity(ub.entity)
+	if err != nil {
 		return nil, err
 	}
 	start := time.Now()
@@ -281,7 +286,7 @@ func (ub *UpdateBuilder) Execute(ctx context.Context) (*engine.UpdateResult, err
 		for i, col := range columns {
 			record[col.Name] = values[i]
 		}
-		records = append(records, record)
+		records = append(records, meta.LogicalRow(record))
 	}
 
 	if err := rows.Err(); err != nil {
@@ -317,7 +322,10 @@ func (ub *UpdateBuilder) debugContext() *engine.DebugContext {
 }
 
 func (ub *UpdateBuilder) generateSQL() (string, []interface{}, error) {
-	tableName, err := mutationTable(ub.schema, ub.entity, ub.updates, ub.filters)
+	if ub.keyErr != nil {
+		return "", nil, ub.keyErr
+	}
+	tableName, meta, err := mutationTable(ub.schema, ub.entity, ub.updates, ub.filters)
 	if err != nil {
 		return "", nil, err
 	}
@@ -334,7 +342,7 @@ func (ub *UpdateBuilder) generateSQL() (string, []interface{}, error) {
 	sort.Strings(updateFields)
 
 	for _, field := range updateFields {
-		column, err := engine.QuoteIdent(field)
+		column, err := meta.QuoteColumn(field)
 		if err != nil {
 			return "", nil, fmt.Errorf("invalid field name %q", field)
 		}
@@ -352,7 +360,7 @@ func (ub *UpdateBuilder) generateSQL() (string, []interface{}, error) {
 	}
 
 	// WHERE clauses (sorted by buildWhere for consistent order)
-	whereClauses, whereValues, err := buildWhere(ub.filters, paramIndex)
+	whereClauses, whereValues, err := renderWhere(ub.filters, paramIndex, meta.QuoteColumn)
 	if err != nil {
 		return "", nil, err
 	}
@@ -387,6 +395,7 @@ func (ub *UpdateBuilder) parseFilters() map[string]interface{} {
 // DELETE BUILDER
 
 type DeleteBuilder struct {
+	keyErr         error
 	schema         *engine.Schema
 	connector      *engine.Connector
 	entity         string
@@ -399,19 +408,28 @@ type DeleteBuilder struct {
 	debug      *engine.DebugContext
 }
 
-func NewDeleteBuilder(schema *engine.Schema, connector *engine.Connector, entity string) *DeleteBuilder {
-	return &DeleteBuilder{
+func NewDeleteBuilder(schema *engine.Schema, connector *engine.Connector, entity string, key ...any) *DeleteBuilder {
+	builder := &DeleteBuilder{
 		schema:    schema,
 		connector: connector,
 		entity:    entity,
 		filters:   make(map[string]interface{}),
 		config:    engine.DefaultValidatorConfig(),
 	}
+	tuple, err := schema.MutationKey(entity, key...)
+	builder.keyErr = err
+	for i, field := range tuple.Fields {
+		builder.Filter(field, "eq", tuple.Values[i])
+	}
+	return builder
 }
 
 // Filter implements engine.DeleteMutation
 func (db *DeleteBuilder) Filter(field string, op string, value interface{}) engine.DeleteMutation {
-	key := fmt.Sprintf("%s:%s", field, op)
+	key := fmt.Sprintf("%s:%s", field, strings.ToLower(op))
+	if _, exists := db.filters[key]; exists {
+		db.keyErr = fmt.Errorf("duplicate filter %s", field)
+	}
 	db.filters[key] = value
 	return db
 }
@@ -425,6 +443,9 @@ func (db *DeleteBuilder) Debug() engine.DeleteMutation {
 
 // Execute implements engine.DeleteMutation
 func (db *DeleteBuilder) Execute(ctx context.Context) (*engine.DeleteResult, error) {
+	if db.keyErr != nil {
+		return nil, db.keyErr
+	}
 	if err := db.schema.CheckRuntimeNaming(); err != nil {
 		return nil, err
 	}
@@ -488,12 +509,15 @@ func (db *DeleteBuilder) debugContext() *engine.DebugContext {
 }
 
 func (db *DeleteBuilder) generateSQL() (string, []interface{}, error) {
-	tableName, err := mutationTable(db.schema, db.entity, nil, db.filters)
+	if db.keyErr != nil {
+		return "", nil, db.keyErr
+	}
+	tableName, meta, err := mutationTable(db.schema, db.entity, nil, db.filters)
 	if err != nil {
 		return "", nil, err
 	}
 
-	whereClauses, values, err := buildWhere(db.filters, 1)
+	whereClauses, values, err := renderWhere(db.filters, 1, meta.QuoteColumn)
 	if err != nil {
 		return "", nil, err
 	}
@@ -540,26 +564,34 @@ func encodeFieldValue(schema *engine.Schema, entity, field string, value interfa
 
 // Resolve logical names before quoting. A valid PostgreSQL identifier is
 // not necessarily an entity or field in the loaded schema.
-func mutationTable(schema *engine.Schema, entity string, writes, filters map[string]interface{}) (string, error) {
+func mutationTable(schema *engine.Schema, entity string, writes, filters map[string]interface{}) (string, *engine.RuntimeEntity, error) {
 	if err := schema.CheckRuntimeNaming(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	ent := schema.GetEntity(entity)
 	if ent == nil {
-		return "", fmt.Errorf("unknown entity %q", entity)
+		return "", nil, fmt.Errorf("unknown entity %q", entity)
 	}
 	for _, field := range sortedKeys(writes) {
 		if ent.Fields[field] == nil {
-			return "", fmt.Errorf("unknown field %q in %q", field, entity)
+			return "", nil, fmt.Errorf("unknown field %q in %q", field, entity)
 		}
 	}
 	for _, key := range sortedKeys(filters) {
 		field, _, _ := strings.Cut(key, ":")
 		if ent.Fields[field] == nil {
-			return "", fmt.Errorf("unknown filter field %q in %q", field, entity)
+			return "", nil, fmt.Errorf("unknown filter field %q in %q", field, entity)
 		}
 	}
-	return quotedTableName(entity)
+	meta, err := schema.RuntimeEntity(entity)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := meta.CheckKeyFilters(filters); err != nil {
+		return "", nil, err
+	}
+	table, err := engine.QuoteIdent(meta.Table)
+	return table, meta, err
 }
 
 // quotedTableName handles declared entity names under the default strategy.

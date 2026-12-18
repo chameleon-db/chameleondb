@@ -31,6 +31,10 @@ func escapeLikePattern(s string) string {
 // Parameters are numbered from firstParam. It returns the conditions and the
 // values for the numbered parameters, in order.
 func buildWhere(filters map[string]interface{}, firstParam int) ([]string, []interface{}, error) {
+	return renderWhere(filters, firstParam, engine.QuoteIdent)
+}
+
+func renderWhere(filters map[string]any, firstParam int, quote func(string) (string, error)) ([]string, []any, error) {
 	keys := make([]string, 0, len(filters))
 	for key := range filters {
 		keys = append(keys, key)
@@ -54,7 +58,7 @@ func buildWhere(filters map[string]interface{}, firstParam int) ([]string, []int
 			return nil, nil, err
 		}
 
-		column, err := engine.QuoteIdent(field)
+		column, err := quote(field)
 		if err != nil {
 			return nil, nil, fmt.Errorf("invalid field name %q", field)
 		}

@@ -6,6 +6,9 @@ package ffi
 #include <stdlib.h>
 
 // Forward declarations
+const char* generate_mutation_sql(const char*, const char*);
+const char* set_schema_cache(const char*);
+const char* clear_schema_cache(void);
 typedef enum {
     CHAMELEON_OK = 0,
     CHAMELEON_PARSE_ERROR = 1,
@@ -278,21 +281,35 @@ func stringCall(input, what string, call func(*C.char, **C.char) *C.char) (strin
 // GenerateMutationSQL calls Rust FFI to generate mutation SQL
 // If schemaJSON is "", uses cached schema from previous SetSchemaCache call
 func GenerateMutationSQL(mutationJSON string, schemaJSON string) string {
-	// C code would call: generate_mutation_sql(mutation_json, schema_json)
-	// Returns JSON string
-	// Implementation depends on your C bindings
-	// For now, placeholder:
-	return `{"valid": false, "error": "FFI binding not yet implemented"}`
+	if strings.ContainsRune(mutationJSON, 0) || strings.ContainsRune(schemaJSON, 0) {
+		return `{"valid":false,"error":"invalid JSON input"}`
+	}
+	mutation := C.CString(mutationJSON)
+	defer C.free(unsafe.Pointer(mutation))
+	var schema *C.char
+	if schemaJSON != "" {
+		schema = C.CString(schemaJSON)
+		defer C.free(unsafe.Pointer(schema))
+	}
+	return mutationResult(C.generate_mutation_sql(mutation, schema))
 }
 
-// SetSchemaCache calls Rust FFI to cache schema
+// SetSchemaCache sets the process-wide schema for explicit cached calls.
 func SetSchemaCache(schemaJSON string) string {
-	// C code would call: set_schema_cache(schema_json)
-	return `{"valid": false, "error": "FFI binding not yet implemented"}`
+	if strings.ContainsRune(schemaJSON, 0) {
+		return `{"valid":false,"error":"invalid schema input"}`
+	}
+	schema := C.CString(schemaJSON)
+	defer C.free(unsafe.Pointer(schema))
+	return mutationResult(C.set_schema_cache(schema))
 }
 
-// ClearSchemaCache calls Rust FFI to clear cache
-func ClearSchemaCache() string {
-	// C code would call: clear_schema_cache()
-	return `{"valid": true}`
+func ClearSchemaCache() string { return mutationResult(C.clear_schema_cache()) }
+
+func mutationResult(result *C.char) string {
+	if result == nil {
+		return `{"valid":false,"error":"empty response from core"}`
+	}
+	defer C.chameleon_free_string(result)
+	return C.GoString(result)
 }

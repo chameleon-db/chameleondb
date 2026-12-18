@@ -5,6 +5,14 @@ type IdentityMap struct {
 	objects map[string]map[string]Row
 }
 
+// NewIdentityMapForSchema resolves every identity from the schema.
+func NewIdentityMapForSchema(schema *Schema) *IdentityMap {
+	m := NewIdentityMap()
+	m.schema = schema
+	return m
+}
+
+// NewIdentityMap retains the single-field default for schema-free callers.
 func NewIdentityMap() *IdentityMap {
 	return &IdentityMap{
 		objects: make(map[string]map[string]Row),
@@ -56,7 +64,7 @@ func (im *IdentityMap) Deduplicate(entity string, rows []Row) []Row {
 // The executor always supplies its schema, including for keyless tables.
 func (im *IdentityMap) primaryKey(entity string) []string {
 	if im.schema == nil {
-		return []string{"id"}
+		return []string{legacyPrimaryKey()}
 	}
 	meta, err := im.schema.RuntimeEntity(entity)
 	if err != nil {
