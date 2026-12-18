@@ -29,6 +29,10 @@ and this project adheres to Semantic Versioning (pre-1.0).
 - `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
 
 ### Changed
+- Acyclic migrations emit standalone `CREATE TABLE IF NOT EXISTS` statements
+  in dependency order with inline foreign keys. Only cycles and self-references
+  require a PostgreSQL `DO` block. The block adds deferred constraints only
+  to tables it created during that run.
 - FFI functions document their pointer, ownership and error contracts (`# Safety`). `cargo clippy --all-targets` reports no warnings.
 
 ### Changed
