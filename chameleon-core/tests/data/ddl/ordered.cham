@@ -1,0 +1,22 @@
+naming exact;
+
+@table("Order") entity Parent {
+    tenant: int,
+    number: int @column("Number"),
+    primary (tenant, number);
+    unique (number, tenant);
+}
+
+entity Item {
+    id: uuid primary,
+    tenant: int nullable,
+    code: int nullable @column("Código"),
+    parent: Parent via (code, tenant) references (number, tenant)
+        on delete cascade on update restrict,
+    second: int nullable,
+    third: int nullable,
+    backup: Parent via (second, third) on delete set null on update set default,
+    fourth: int nullable,
+    fifth: int nullable,
+    fallback: Parent via (fourth, fifth) on delete no action,
+}

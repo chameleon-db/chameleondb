@@ -245,9 +245,10 @@ fn previous_vectors_are_recognized_without_changing_their_identity() {
 }
 
 #[test]
-fn ddl_covers_canonical_constraints_or_fails_before_rendering() {
-    use chameleon::migration::{generate_migration, MigrationError};
+fn ddl_covers_canonical_constraints() {
+    use chameleon::migration::generate_migration;
     let mut inputs = cham_files(&data_dir().join("vectors"));
+    inputs.extend(cham_files(&data_dir().with_file_name("ddl")));
     inputs.extend(cham_files(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples"),
     ));
@@ -255,56 +256,69 @@ fn ddl_covers_canonical_constraints_or_fails_before_rendering() {
         let source = read(&path);
         let model = canonicalize_source(&source).unwrap();
         let ddl = generate_migration(&chameleon::parse_schema(&source).unwrap());
-        let expected_error = match path.file_stem().unwrap().to_str().unwrap() {
-            "010-self-reference" => Some("self-reference"),
-            "011-cycle" => Some("foreign key cycle"),
-            _ => None,
-        };
-        if let Some(expected) = expected_error {
-            assert!(
-                matches!(ddl,Err(MigrationError::NotYetSupported{construct,..}) if construct==expected),
-                "{path:?}"
-            );
-            continue;
-        }
         let ddl = ddl.unwrap_or_else(|err| panic!("{path:?}: {err}"));
         assert_eq!(model.storage.tables.len(), ddl.statements.len());
         for table in model.storage.tables {
-            let prefix = format!("CREATE TABLE IF NOT EXISTS {} (", table.name);
+            let prefix = format!("\"{}\" (", table.name);
             let sql = &ddl
                 .statements
                 .iter()
-                .find(|(_, sql)| sql.starts_with(&prefix))
+                .find(|(_, sql)| sql.lines().next().unwrap().ends_with(&prefix))
                 .unwrap()
                 .1;
             let column = |name: &str| {
                 sql.lines()
-                    .find(|line| {
-                        line.trim_start()
-                            .to_ascii_lowercase()
-                            .starts_with(&format!("{name} "))
-                    })
+                    .find(|line| line.trim_start().starts_with(&format!("\"{name}\" ")))
                     .unwrap()
             };
-            for name in table.primary_key {
-                assert!(column(&name).contains("PRIMARY KEY"));
+            let list = |key: &[String]| {
+                key.iter()
+                    .map(|s| format!("\"{s}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            match table.primary_key.as_slice() {
+                [name] => assert!(column(name).contains("PRIMARY KEY")),
+                key => assert!(sql.contains(&format!("PRIMARY KEY ({})", list(key)))),
             }
-            for unique in table.unique {
-                assert_eq!(unique.len(), 1);
-                assert!(column(&unique[0]).contains("UNIQUE"));
+            for key in &table.unique {
+                match key.as_slice() {
+                    [name] => assert!(column(name).contains("UNIQUE")),
+                    key => assert!(sql.contains(&format!("UNIQUE ({})", list(key)))),
+                }
             }
+            let alters = ddl
+                .sql
+                .lines()
+                .filter(|line| {
+                    line.trim_start()
+                        .starts_with(&format!("ALTER TABLE \"{}\" ADD CONSTRAINT ", table.name))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let full = format!("{sql}\n{alters}");
             assert_eq!(
-                sql.matches("FOREIGN KEY (").count(),
+                full.matches("FOREIGN KEY (").count(),
                 table.foreign_keys.len()
             );
             for fk in table.foreign_keys {
-                assert!(sql.contains(&format!(
-                    "FOREIGN KEY ({}) REFERENCES {}({})",
-                    fk.columns.join(", "),
+                assert!(full.contains(&format!(
+                    "FOREIGN KEY ({}) REFERENCES \"{}\"({})",
+                    list(&fk.columns),
                     fk.referenced_table,
-                    fk.referenced_columns.join(", ")
+                    list(&fk.referenced_columns)
                 )));
             }
         }
+    }
+}
+
+#[test]
+fn migration_sql_vectors() {
+    for path in cham_files(&data_dir().with_file_name("ddl")) {
+        let schema = chameleon::parse_schema(&read(&path)).unwrap();
+        let ddl = chameleon::generate_migration(&schema).unwrap();
+        assert!(!ddl.sql.contains("DROP ") && !ddl.sql.contains("TRUNCATE"));
+        check_golden(&path.with_extension("sql"), &ddl.sql);
     }
 }

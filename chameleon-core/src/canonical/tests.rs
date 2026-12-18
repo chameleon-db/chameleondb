@@ -168,7 +168,7 @@ fn storage_section_matches_the_migration() {
     let sql = crate::generate_migration(&crate::parse_schema(BASE).unwrap())
         .unwrap()
         .sql;
-    assert!(sql.contains("FOREIGN KEY (user_id) REFERENCES users(id)"));
+    assert!(sql.contains("FOREIGN KEY (\"user_id\") REFERENCES \"users\"(\"id\")"));
 }
 
 #[test]

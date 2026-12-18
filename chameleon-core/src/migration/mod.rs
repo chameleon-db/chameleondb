@@ -1,3 +1,4 @@
+mod deferred;
 pub mod generator;
 pub mod type_map;
 
@@ -240,9 +241,11 @@ mod tests {
         let migration = generate_migration(&schema).unwrap();
 
         assert_eq!(migration.statements.len(), 1);
-        assert!(migration.sql.contains("CREATE TABLE IF NOT EXISTS users"));
-        assert!(migration.sql.contains("id UUID PRIMARY KEY"));
-        assert!(migration.sql.contains("email VARCHAR NOT NULL UNIQUE"));
+        assert!(migration
+            .sql
+            .contains("CREATE TABLE IF NOT EXISTS \"users\""));
+        assert!(migration.sql.contains("\"id\" UUID PRIMARY KEY"));
+        assert!(migration.sql.contains("\"email\" VARCHAR NOT NULL UNIQUE"));
     }
 
     #[test]
@@ -272,8 +275,8 @@ mod tests {
         let migration = generate_migration(&schema).unwrap();
 
         // age should NOT have NOT NULL
-        assert!(migration.sql.contains("age BIGINT"));
-        assert!(!migration.sql.contains("age BIGINT NOT NULL"));
+        assert!(migration.sql.contains("\"age\" BIGINT"));
+        assert!(!migration.sql.contains("\"age\" BIGINT NOT NULL"));
     }
 
     #[test]
@@ -321,7 +324,7 @@ mod tests {
             .unwrap();
         assert!(order_stmt
             .1
-            .contains("FOREIGN KEY (user_id) REFERENCES users(id)"));
+            .contains("FOREIGN KEY (\"user_id\") REFERENCES \"users\"(\"id\")"));
 
         // OrderItem should have FK to orders
         let item_stmt = migration
@@ -331,7 +334,7 @@ mod tests {
             .unwrap();
         assert!(item_stmt
             .1
-            .contains("FOREIGN KEY (order_id) REFERENCES orders(id)"));
+            .contains("FOREIGN KEY (\"order_id\") REFERENCES \"orders\"(\"id\")"));
     }
 
     // ─── CREATION ORDER ───
@@ -370,11 +373,15 @@ mod tests {
         assert_eq!(migration.statements.len(), 3);
 
         // Full SQL contains all tables
-        assert!(migration.sql.contains("CREATE TABLE IF NOT EXISTS users"));
-        assert!(migration.sql.contains("CREATE TABLE IF NOT EXISTS orders"));
         assert!(migration
             .sql
-            .contains("CREATE TABLE IF NOT EXISTS order_items"));
+            .contains("CREATE TABLE IF NOT EXISTS \"users\""));
+        assert!(migration
+            .sql
+            .contains("CREATE TABLE IF NOT EXISTS \"orders\""));
+        assert!(migration
+            .sql
+            .contains("CREATE TABLE IF NOT EXISTS \"order_items\""));
     }
 
     // ─── ANNOTATIONS DON'T AFFECT DDL ───
@@ -418,8 +425,8 @@ mod tests {
         assert!(!migration.sql.contains("@cache"));
         assert!(!migration.sql.contains("@olap"));
         // But fields are still generated
-        assert!(migration.sql.contains("views BIGINT NOT NULL"));
-        assert!(migration.sql.contains("sales NUMERIC NOT NULL"));
+        assert!(migration.sql.contains("\"views\" BIGINT NOT NULL"));
+        assert!(migration.sql.contains("\"sales\" NUMERIC NOT NULL"));
     }
 
     // ─── NON-DESTRUCTIVE GUARANTEES ───
@@ -483,9 +490,9 @@ mod tests {
         schema.add_entity(entity);
 
         let sql = generate_migration(&schema).unwrap().sql;
-        let id = sql.find("id BIGINT").unwrap();
-        let alpha = sql.find("alpha BIGINT").unwrap();
-        let zeta = sql.find("zeta BIGINT").unwrap();
+        let id = sql.find("\"id\" BIGINT").unwrap();
+        let alpha = sql.find("\"alpha\" BIGINT").unwrap();
+        let zeta = sql.find("\"zeta\" BIGINT").unwrap();
         assert!(
             id < alpha && alpha < zeta,
             "unexpected column order:\n{}",
@@ -503,11 +510,8 @@ mod tests {
         )
         .unwrap();
         let sql = generate_migration(&schema).unwrap().sql;
-        // The key column is the storage name of `authorCode` (unquoted names
-        // fold to lower case), and the referenced column is Author's primary
-        // key, not a fixed `id`.
         assert!(
-            sql.contains("FOREIGN KEY (authorcode) REFERENCES authors(code)"),
+            sql.contains("FOREIGN KEY (\"authorCode\") REFERENCES \"authors\"(\"code\")"),
             "{}",
             sql
         );

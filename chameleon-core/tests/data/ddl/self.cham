@@ -1,0 +1,5 @@
+@table("O'Brien $chm$") entity Node {
+    id: int primary,
+    parent_id: int nullable @column("Parent ID"),
+    parent: Node via parent_id on delete set null,
+}

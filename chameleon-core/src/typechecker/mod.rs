@@ -821,20 +821,16 @@ mod tests {
         assert!(errors.is_empty(), "{:?}", errors);
 
         let schema = crate::parse_schema(src).unwrap();
-        // S1 keeps the relation but defers DDL support until guarded constraints in S3.
         let canonical = crate::canonical::canonicalize(&schema).unwrap();
         let keys = &canonical.storage.tables[0].foreign_keys;
         assert_eq!(keys.len(), 1);
         assert_eq!(keys[0].columns, ["parent_id"]);
         assert_eq!(keys[0].referenced_table, "categories");
         assert_eq!(keys[0].referenced_columns, ["id"]);
-        assert!(matches!(
-            crate::generate_migration(&schema),
-            Err(crate::migration::MigrationError::NotYetSupported {
-                construct: "self-reference",
-                ..
-            })
-        ));
+        let ddl = crate::generate_migration(&schema).unwrap().sql;
+        assert!(
+            ddl.contains("ALTER TABLE \"categories\" ADD CONSTRAINT \"categories_parent_id_fkey\"")
+        );
     }
 
     #[test]
@@ -993,12 +989,12 @@ mod tests {
         let sql = crate::generate_migration(&schema).unwrap().sql;
         for table in ["people", "addresses", "categories"] {
             assert!(
-                sql.contains(&format!("CREATE TABLE IF NOT EXISTS {} (", table)),
+                sql.contains(&format!("CREATE TABLE IF NOT EXISTS \"{}\" (", table)),
                 "{}",
                 sql
             );
         }
-        assert!(sql.contains("REFERENCES people(id)"), "{}", sql);
+        assert!(sql.contains("REFERENCES \"people\"(\"id\")"), "{}", sql);
     }
 
     // ADR-0016, decision 4: defaults matrix.
