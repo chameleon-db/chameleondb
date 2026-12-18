@@ -510,7 +510,7 @@ func TestQuotedTableNameUsesTheSharedRule(t *testing.T) {
 }
 
 func TestQuotedTableNameRejectsUnstorableNames(t *testing.T) {
-	for _, entity := range []string{"", "A b", strings.Repeat("A", 70), "User\x00X", "U\xff"} {
+	for _, entity := range []string{"", "A\"b", strings.Repeat("A", 70), "User\x00X", "U\xff"} {
 		if got, err := quotedTableName(entity); err == nil {
 			t.Errorf("quotedTableName(%q) = %q, want an error", entity, got)
 		}
@@ -629,9 +629,6 @@ func TestBuilders_GenerateQuotedIdentifiers(t *testing.T) {
 
 func TestBuilders_GenerateSQLRejectsInvalidNames(t *testing.T) {
 	for _, name := range unknownFieldNames {
-		if name == "missing" || name == "ID" {
-			continue // valid identifier shapes; rejected by schema validation instead
-		}
 		if _, _, err := newInsert("User", map[string]interface{}{name: 1}).generateSQL(); err == nil {
 			t.Errorf("insert SQL generated for %q", name)
 		}
@@ -648,11 +645,11 @@ func TestBuilders_GenerateSQLRejectsInvalidNames(t *testing.T) {
 }
 
 func TestBuilders_GenerateSQLRejectsInvalidTableName(t *testing.T) {
-	for _, entity := range []string{`User"; --`, "User x", "1User"} {
-		if _, _, err := newInsert(entity, map[string]interface{}{"a": 1}).generateSQL(); err == nil {
+	for _, entity := range []string{`User"; --`, "A b", "User x", "1User", "Missing"} {
+		if _, _, err := newInsert(entity, map[string]interface{}{"age": 1}).generateSQL(); err == nil {
 			t.Errorf("insert SQL generated for entity %q", entity)
 		}
-		if _, _, err := newUpdate(entity, "id", "a").generateSQL(); err == nil {
+		if _, _, err := newUpdate(entity, "id", "age").generateSQL(); err == nil {
 			t.Errorf("update SQL generated for entity %q", entity)
 		}
 		if _, _, err := newDelete(entity, "id").generateSQL(); err == nil {

@@ -142,7 +142,7 @@ func (ib *InsertBuilder) debugContext() *engine.DebugContext {
 }
 
 func (ib *InsertBuilder) generateSQL() (string, []interface{}, error) {
-	quotedTable, err := quotedTableName(ib.entity)
+	quotedTable, err := mutationTable(ib.schema, ib.entity, ib.values, nil)
 	if err != nil {
 		return "", nil, err
 	}
@@ -317,7 +317,7 @@ func (ub *UpdateBuilder) debugContext() *engine.DebugContext {
 }
 
 func (ub *UpdateBuilder) generateSQL() (string, []interface{}, error) {
-	tableName, err := quotedTableName(ub.entity)
+	tableName, err := mutationTable(ub.schema, ub.entity, ub.updates, ub.filters)
 	if err != nil {
 		return "", nil, err
 	}
@@ -488,7 +488,7 @@ func (db *DeleteBuilder) debugContext() *engine.DebugContext {
 }
 
 func (db *DeleteBuilder) generateSQL() (string, []interface{}, error) {
-	tableName, err := quotedTableName(db.entity)
+	tableName, err := mutationTable(db.schema, db.entity, nil, db.filters)
 	if err != nil {
 		return "", nil, err
 	}
@@ -538,13 +538,34 @@ func encodeFieldValue(schema *engine.Schema, entity, field string, value interfa
 	return engine.EncodeFieldValue(ent.Fields[field], value)
 }
 
-// quotedTableName returns the quoted table name of an entity. The name is
-// derived by the Rust core (ffi.EntityToTable), the same function the
-// migration generator uses, so a mutation targets the table the migration
-// created (E1-17). There is no second naming rule in Go.
+// Resolve logical names before quoting. A valid PostgreSQL identifier is
+// not necessarily an entity or field in the loaded schema.
+func mutationTable(schema *engine.Schema, entity string, writes, filters map[string]interface{}) (string, error) {
+	if err := schema.CheckRuntimeNaming(); err != nil {
+		return "", err
+	}
+	ent := schema.GetEntity(entity)
+	if ent == nil {
+		return "", fmt.Errorf("unknown entity %q", entity)
+	}
+	for _, field := range sortedKeys(writes) {
+		if ent.Fields[field] == nil {
+			return "", fmt.Errorf("unknown field %q in %q", field, entity)
+		}
+	}
+	for _, key := range sortedKeys(filters) {
+		field, _, _ := strings.Cut(key, ":")
+		if ent.Fields[field] == nil {
+			return "", fmt.Errorf("unknown filter field %q in %q", field, entity)
+		}
+	}
+	return quotedTableName(entity)
+}
+
+// quotedTableName handles declared entity names under the default strategy.
 func quotedTableName(entity string) (string, error) {
 	if entity == "" {
-		return "", fmt.Errorf("invalid table name: empty entity name")
+		return "", fmt.Errorf("empty entity name")
 	}
 	table, err := ffi.EntityToTable(entity)
 	if err != nil {
