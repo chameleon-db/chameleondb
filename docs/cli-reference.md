@@ -101,7 +101,7 @@ The exit code is the same with and without `--json`.
 | `validate` | `valid` (bool), `source` (file or `project schemas`) |
 | `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
 | `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`, optional `older_format`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
-| `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
+| `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `differences` (optional string array), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
 | `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
@@ -177,7 +177,7 @@ On the v1.5 development branch, `chameleon init` writes `naming plural;` in the 
 The default table naming rule in `chameleon-core/src/sql/naming.rs` has two steps.
 
 1. **snake_case.** The name is split into words, lower-cased and joined with `_`. A run of capitals is an acronym; when a capital and a lower-case letter follow it, the split goes before that last capital. Digits stay with the word before them.
-2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept. Endings `x`, `ch` and `sh` take `es`. All other words take `s`.
+2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept. Endings `x`, `z`, `ch` and `sh` take `es`. All other words take `s`.
 
 | Entity | Table |
 |---|---|
@@ -226,8 +226,13 @@ Validation accepts self-references and cycles. With immediate, non-nullable fore
 
 ## Create-only migrations on the v1.5 development branch
 
-Review `chameleon migrate --dry-run` before applying. A changed table name can create another table alongside the existing one. A changed column name does not update a pre-existing table. Earlier releases used lowercase column names and different plurals for some tables. See the [migration notes](../CHANGELOG.md#breaking-changes) before upgrading.
+Review `chameleon migrate --dry-run` before upgrading from v1.4. Migrations leave existing tables unchanged.
+
+- v1.5 quotes identifiers and preserves their case. PostgreSQL folded an unquoted v1.4 column like `displayName` to `displayname`. A query for `"displayName"` now fails on that table. Lowercase snake_case columns are unaffected. Rename the column or map the field with `@column("displayname")`. The runtime restriction on overrides described above still applies until S4.
+- The new plurals for endings `x`, `z`, `ch`, `sh` and the dictionary entries `Quiz` and `Buzz` can change table names. When the name changes, `migrate` creates a new empty table next to the old one. Your data stays in the old table. Rename it first or keep its name with `@table`.
+
+With `--json` (schema version 1), `data.sql` is a single string when a plan is generated. Execute it as a whole. It can contain a single table creation or a PostgreSQL `DO` block covering multiple tables or deferred constraints. There is no `data.statements` array. The optional `data.differences` array contains the message text of PostgreSQL notices with code `CH001` during apply. It is omitted on dry runs and when there are no such notices.
 
 The generator emits ordinary foreign keys inside `CREATE TABLE`. For a self-reference or an edge that closes a cycle, one PostgreSQL `DO` block records table existence before creation and adds the constraint afterward. It runs `ALTER TABLE ... ADD CONSTRAINT` only for a table created by that block and only when the named constraint is absent.
 
-When a pre-existing table lacks a deferred constraint, the block leaves it unchanged and emits a notice. During execution, the CLI prints the difference and includes it in `data.differences` with `--json`. For example, `table "categories" exists without constraint "categories_parent_id_fkey"; not altered`. This is a name check for deferred constraints. It does not compare definitions or inspect a live catalog on a dry run. If the vault already records the current schema as applied, the CLI can return without executing the script.
+When a pre-existing table lacks a deferred constraint, the block leaves it unchanged and emits a notice. During execution, the CLI prints the difference and includes it in `data.differences` with `--json`. For example, `table "categories" exists without constraint "categories_parent_id_fkey"; not altered`. The check matches the constraint name on the owning table. An equivalent constraint under a different name is reported as missing. It does not compare definitions or inspect a live catalog on a dry run. If the vault already records the current schema as applied, the CLI can return without executing the script.
