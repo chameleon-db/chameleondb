@@ -1,0 +1,3 @@
+// One optional edge closes a cycle.
+entity Team { id: uuid primary, lead_id: uuid nullable, lead: Member, }
+entity Member { id: uuid primary, team_id: uuid, team: Team, }

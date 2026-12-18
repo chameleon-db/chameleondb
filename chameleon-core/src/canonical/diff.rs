@@ -1,12 +1,10 @@
-//! Structural comparison of the storage sections of two canonical schemas.
-//!
-//! A database can only be compared on what it can hold, so this compares
-//! `storage` and ignores `logical` and `unsupported`. The result is sorted.
+//! Sorted structural differences. Declared comparisons include logical metadata.
+//! Observed comparisons use storage and PostgreSQL's effective actions only.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use super::model::{CanonicalDefault, CanonicalSchema, Column, ForeignKey, Table};
+use super::model::{Action, CanonicalDefault, CanonicalSchema, Column, ForeignKey, Table};
 
 /// One difference between an expected and an actual schema.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -23,15 +21,118 @@ impl fmt::Display for Difference {
             f,
             "{}: expected {}, found {}",
             self.path, self.expected, self.actual
-        )
+        )?;
+        if (self.path.ends_with(".on_delete") || self.path.ends_with(".on_update"))
+            && matches!(
+                (self.expected.as_str(), self.actual.as_str()),
+                (ABSENT, "no action") | ("no action", ABSENT)
+            )
+        {
+            write!(f, " (same behavior in PostgreSQL)")?;
+        }
+        Ok(())
     }
 }
 
 const ABSENT: &str = "absent";
 const PRESENT: &str = "present";
 
-/// Differences in the storage section, `expected` against `actual`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffMode {
+    Declared,
+    Observed,
+}
+
+/// Storage only, preserving differences between declarations.
 pub fn diff_storage(expected: &CanonicalSchema, actual: &CanonicalSchema) -> Vec<Difference> {
+    compare_storage(expected, actual, DiffMode::Declared)
+}
+
+/// Observed comparisons ignore logical metadata and normalize PostgreSQL defaults.
+pub fn diff_schema(
+    expected: &CanonicalSchema,
+    actual: &CanonicalSchema,
+    mode: DiffMode,
+) -> Vec<Difference> {
+    let mut out = compare_storage(expected, actual, mode);
+    if mode == DiffMode::Declared {
+        let e = &expected.logical;
+        let a = &actual.logical;
+        if e.naming != a.naming {
+            out.push(diff(
+                "logical.naming".into(),
+                &word(e.naming),
+                &word(a.naming),
+            ));
+        }
+        diff_entries(
+            &e.entities,
+            &a.entities,
+            |v| format!("logical.entities.{}", v.name),
+            &mut out,
+        );
+        diff_entries(
+            &e.fields,
+            &a.fields,
+            |v| format!("logical.fields.{}.{}", v.entity, v.name),
+            &mut out,
+        );
+        diff_entries(
+            &e.relations,
+            &a.relations,
+            |v| format!("logical.relations.{}.{}", v.entity, v.name),
+            &mut out,
+        );
+        if expected.unsupported != actual.unsupported {
+            out.push(diff(
+                "unsupported".into(),
+                &json_text(&expected.unsupported),
+                &json_text(&actual.unsupported),
+            ));
+        }
+        out.sort();
+    }
+    out
+}
+
+fn json_text(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "unrepresentable".into())
+}
+
+fn diff_entries<T: serde::Serialize + PartialEq>(
+    expected: &[T],
+    actual: &[T],
+    path: impl Fn(&T) -> String,
+    out: &mut Vec<Difference>,
+) {
+    let mut remaining: BTreeMap<_, _> = actual.iter().map(|v| (path(v), v)).collect();
+    for item in expected {
+        let key = path(item);
+        match remaining.remove(&key) {
+            None => out.push(diff(key, &json_text(item), ABSENT)),
+            Some(other) if other != item => {
+                out.push(diff(key, &json_text(item), &json_text(other)))
+            }
+            _ => {}
+        }
+    }
+    for (key, item) in remaining {
+        out.push(diff(key, ABSENT, &json_text(item)));
+    }
+}
+
+fn word(value: impl serde::Serialize) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_else(|| ABSENT.into())
+}
+
+fn compare_storage(
+    expected: &CanonicalSchema,
+    actual: &CanonicalSchema,
+    mode: DiffMode,
+) -> Vec<Difference> {
     let mut out = Vec::new();
     let exp = by_name(&expected.storage.tables, |t| &t.name);
     let act = by_name(&actual.storage.tables, |t| &t.name);
@@ -39,7 +140,7 @@ pub fn diff_storage(expected: &CanonicalSchema, actual: &CanonicalSchema) -> Vec
     for (name, e) in &exp {
         match act.get(name) {
             None => out.push(diff(name.to_string(), PRESENT, ABSENT)),
-            Some(a) => diff_table(e, a, &mut out),
+            Some(a) => diff_table(e, a, mode, &mut out),
         }
     }
     for name in act.keys().filter(|n| !exp.contains_key(*n)) {
@@ -49,7 +150,7 @@ pub fn diff_storage(expected: &CanonicalSchema, actual: &CanonicalSchema) -> Vec
     out
 }
 
-fn diff_table(e: &Table, a: &Table, out: &mut Vec<Difference>) {
+fn diff_table(e: &Table, a: &Table, mode: DiffMode, out: &mut Vec<Difference>) {
     let exp = by_name(&e.columns, |c| &c.name);
     let act = by_name(&a.columns, |c| &c.name);
     for (name, ec) in &exp {
@@ -84,19 +185,38 @@ fn diff_table(e: &Table, a: &Table, out: &mut Vec<Difference>) {
             PRESENT,
         ));
     }
-    for fk in e
-        .foreign_keys
-        .iter()
-        .filter(|fk| !a.foreign_keys.contains(fk))
-    {
-        out.push(diff(fk_path(&e.name, fk), &fk_target(fk), ABSENT));
+    for fk in &e.foreign_keys {
+        let path = fk_path(&e.name, fk);
+        let Some(other) = a
+            .foreign_keys
+            .iter()
+            .find(|other| other.columns == fk.columns)
+        else {
+            out.push(diff(path, &fk_target(fk), ABSENT));
+            continue;
+        };
+        if fk.referenced_table != other.referenced_table
+            || fk.referenced_columns != other.referenced_columns
+        {
+            out.push(diff(path.clone(), &fk_target(fk), &fk_target(other)));
+        }
+        for (name, old, new) in [
+            ("on_delete", fk.on_delete, other.on_delete),
+            ("on_update", fk.on_update, other.on_update),
+        ] {
+            if old == new
+                || mode == DiffMode::Observed
+                    && old.unwrap_or(Action::NoAction) == new.unwrap_or(Action::NoAction)
+            {
+                continue;
+            }
+            out.push(diff(format!("{path}.{name}"), &word(old), &word(new)));
+        }
     }
-    for fk in a
-        .foreign_keys
-        .iter()
-        .filter(|fk| !e.foreign_keys.contains(fk))
-    {
-        out.push(diff(fk_path(&e.name, fk), ABSENT, &fk_target(fk)));
+    for fk in &a.foreign_keys {
+        if !e.foreign_keys.iter().any(|old| old.columns == fk.columns) {
+            out.push(diff(fk_path(&e.name, fk), ABSENT, &fk_target(fk)));
+        }
     }
 }
 

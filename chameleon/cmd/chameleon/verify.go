@@ -38,9 +38,10 @@ func init() {
 
 // verifyVersion is the result for one registered version.
 type verifyVersion struct {
-	Version string `json:"version"`
-	OK      bool   `json:"ok"`
-	Issue   string `json:"issue,omitempty"`
+	OlderFormat bool   `json:"older_format,omitempty"`
+	Version     string `json:"version"`
+	OK          bool   `json:"ok"`
+	Issue       string `json:"issue,omitempty"`
 	// SchemaDigest is the digest recorded in the manifest (since v1.4.0);
 	// empty for a version that has none yet.
 	SchemaDigest string `json:"schema_digest,omitempty"`
@@ -104,21 +105,28 @@ func runVerify(cmd *cobra.Command, args []string) error {
 
 	report := verifyReport{Valid: result.Valid, Versions: []verifyVersion{}, Issues: append([]string{}, result.Issues...)}
 
-	recordedDigest := func(version string) string {
+	versionReport := func(version string) verifyVersion {
+		item := verifyVersion{Version: version}
 		if entry, err := v.GetVersion(version); err == nil {
-			return entry.SchemaDigest
+			item.SchemaDigest = entry.SchemaDigest
+			item.OlderFormat = vault.IsOlderDigest(entry.SchemaDigest)
+			if item.OlderFormat {
+				fmt.Printf("  %s recorded with an older format (chm1)\n", version)
+			}
 		}
-		return ""
+		return item
 	}
 
 	for _, version := range result.VersionsOK {
 		fmt.Printf("  ✓ %s integrity OK\n", version)
-		report.Versions = append(report.Versions, verifyVersion{Version: version, OK: true, SchemaDigest: recordedDigest(version)})
+		item := versionReport(version)
+		item.OK = true
+		report.Versions = append(report.Versions, item)
 	}
 
 	for i, version := range result.VersionsFail {
 		fmt.Printf("  ❌ %s integrity FAILED\n", version)
-		entry := verifyVersion{Version: version, SchemaDigest: recordedDigest(version)}
+		entry := versionReport(version)
 		if i < len(result.Issues) {
 			fmt.Printf("     %s\n", result.Issues[i])
 			entry.Issue = result.Issues[i]

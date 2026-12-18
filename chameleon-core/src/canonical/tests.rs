@@ -139,6 +139,8 @@ fn storage_section_matches_the_migration() {
         orders.foreign_keys,
         vec![ForeignKey {
             columns: vec!["user_id".into()],
+            on_delete: None,
+            on_update: None,
             referenced_columns: vec!["id".into()],
             referenced_table: "users".into(),
         }]
@@ -190,14 +192,16 @@ fn logical_section_keeps_names_and_resolved_keys() {
         vec![
             LogicalRelation {
                 entity: "Order".into(),
-                key: Some("user_id".into()),
+                source_columns: Some(vec!["user_id".into()]),
+                target_columns: Some(vec!["id".into()]),
                 kind: "belongs_to".into(),
                 name: "user".into(),
                 target: "User".into(),
             },
             LogicalRelation {
                 entity: "User".into(),
-                key: Some("user_id".into()),
+                source_columns: Some(vec!["id".into()]),
+                target_columns: Some(vec!["user_id".into()]),
                 kind: "has_many".into(),
                 name: "orders".into(),
                 target: "Order".into(),
@@ -256,6 +260,12 @@ fn relation_kinds_without_grammar_are_listed_as_unsupported() {
     schema.add_entity(entity_with_id("B"));
 
     let c = canonicalize(&schema).unwrap();
+    assert_eq!(c.logical.relations.len(), 3);
+    assert!(c
+        .logical
+        .relations
+        .iter()
+        .all(|r| r.source_columns.is_none() && r.target_columns.is_none()));
     let constructs: Vec<(&str, &str)> = c
         .unsupported
         .iter()
@@ -272,6 +282,46 @@ fn relation_kinds_without_grammar_are_listed_as_unsupported() {
     assert_eq!(c.unsupported[0].detail, "has_one");
     assert_eq!(c.unsupported[1].detail, "many_to_many");
     assert_eq!(c.unsupported[2].detail, "through AB");
+}
+
+#[test]
+fn missing_relation_columns_are_explicit_nulls_in_json() {
+    let mut schema = Schema::new();
+    let mut child = entity_with_id("Child");
+    for (name, kind) in [
+        ("owner", RelationKind::BelongsTo),
+        ("other", RelationKind::HasOne),
+    ] {
+        child.add_relation(Relation {
+            name: name.into(),
+            kind,
+            target_entity: "Parent".into(),
+            foreign_key: None,
+            through: None,
+        });
+    }
+    schema.add_entity(child);
+    schema.add_entity(entity_with_id("Parent"));
+    // An unchecked AST can still contain a relation without a resolvable key.
+    let model = canonicalize(&schema).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&model.to_canonical_json()).unwrap();
+    let relations = json["logical"]["relations"].as_array().unwrap();
+    assert_eq!(relations.len(), 2);
+    for relation in relations {
+        for key in ["source_columns", "target_columns"] {
+            assert_eq!(relation.get(key), Some(&serde_json::Value::Null));
+        }
+        let name = relation["name"].as_str().unwrap();
+        let construct = if name == "owner" {
+            "unresolved_relation"
+        } else {
+            "relation_kind"
+        };
+        assert!(model
+            .unsupported
+            .iter()
+            .any(|u| u.path == format!("Child.{name}") && u.construct == construct));
+    }
 }
 
 #[test]
@@ -445,7 +495,7 @@ fn empty_schema_has_a_digest() {
     let c = canonicalize_source("// nothing here\n").unwrap();
     assert_eq!(
         c.to_canonical_json(),
-        r#"{"format":"chm1","logical":{"entities":[],"relations":[]},"storage":{"tables":[]},"unsupported":[]}"#
+        r#"{"format":"chm2","logical":{"entities":[],"fields":[],"naming":"plural","relations":[]},"storage":{"tables":[]},"unsupported":[]}"#
     );
 }
 
@@ -493,8 +543,8 @@ fn strings_use_minimal_json_escaping() {
 #[test]
 fn digest_has_format_and_algorithm_prefix() {
     let d = digest_of(BASE);
-    assert!(d.as_str().starts_with("chm1:sha256:"));
-    assert_eq!(d.as_str().len(), "chm1:sha256:".len() + 64);
+    assert!(d.as_str().starts_with("chm2:sha256:"));
+    assert_eq!(d.as_str().len(), "chm2:sha256:".len() + 64);
     assert_eq!(d.to_string(), d.as_str());
     assert_eq!(classify_digest(d.as_str()), DigestKind::Canonical);
 }
@@ -506,7 +556,7 @@ fn digest_is_sha256_of_the_canonical_json() {
     // `printf '%s' '<json>' | sha256sum`.
     assert_eq!(
         c.digest().as_str(),
-        "chm1:sha256:2290cb7f493f93ed8bbc40f4c00600ed0294a03c55d4d4038fbfd4b1196e9840"
+        "chm2:sha256:7e86efe0fc9d40994f21ee508341605547cfee5136ea43942581ca148bb9d2c7"
     );
 }
 
@@ -517,15 +567,15 @@ fn classify_tells_formats_apart() {
     assert_eq!(classify_digest(&"A".repeat(64)), DigestKind::Unknown);
     assert_eq!(classify_digest(&"a".repeat(63)), DigestKind::Unknown);
     assert_eq!(
-        classify_digest(&format!("chm1:sha256:{}", "g".repeat(64))),
+        classify_digest(&format!("chm2:sha256:{}", "g".repeat(64))),
         DigestKind::Unknown
     );
     assert_eq!(
-        classify_digest(&format!("chm2:sha256:{}", legacy)),
+        classify_digest(&format!("chm3:sha256:{}", legacy)),
         DigestKind::Unknown
     );
     assert_eq!(
-        classify_digest(&format!("chm1:sha512:{}", legacy)),
+        classify_digest(&format!("chm2:sha512:{}", legacy)),
         DigestKind::Unknown
     );
     assert_eq!(classify_digest(""), DigestKind::Unknown);
@@ -600,4 +650,107 @@ fn diff_reports_primary_key_changes() {
         "{:?}",
         lines
     );
+}
+
+#[test]
+fn declared_and_observed_actions() {
+    let a = canonicalize_source(BASE).unwrap();
+    let mut b = a.clone();
+    b.storage.tables[0].foreign_keys[0].on_delete = Some(Action::NoAction);
+    assert_ne!(a.digest(), b.digest());
+    assert!(diff_schema(&a, &b, DiffMode::Observed).is_empty());
+    let changes = diff_schema(&a, &b, DiffMode::Declared);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].to_string(),"orders.foreign_key(user_id).on_delete: expected absent, found no action (same behavior in PostgreSQL)");
+    let mut c = b.clone();
+    c.storage.tables[0].foreign_keys[0].on_delete = Some(Action::Restrict);
+    for other in [&a, &b] {
+        assert_eq!(diff_schema(other, &c, DiffMode::Observed).len(), 1);
+    }
+    c.storage.tables[0].foreign_keys[0].on_update = Some(Action::Cascade);
+    assert!(diff_storage(&b, &c)
+        .iter()
+        .any(|d| d.path.ends_with(".on_update")));
+    for (action, name) in [
+        (Action::SetNull, "set null"),
+        (Action::SetDefault, "set default"),
+        (Action::Cascade, "cascade"),
+        (Action::Restrict, "restrict"),
+    ] {
+        assert_eq!(serde_json::to_value(action).unwrap(), name);
+    }
+}
+
+#[test]
+fn logical_changes_preserve_storage() {
+    let original = canonicalize_source(BASE).unwrap();
+    let renamed_relation =
+        canonicalize_source(&BASE.replace("orders: [Order]", "purchases: [Order]")).unwrap();
+    assert_ne!(original.digest(), renamed_relation.digest());
+    assert!(diff_schema(&original, &renamed_relation, DiffMode::Observed).is_empty());
+    assert_eq!(
+        diff_schema(&original, &renamed_relation, DiffMode::Declared).len(),
+        2
+    );
+    let mut renamed = original.clone();
+    renamed.logical.naming = Naming::Exact;
+    assert_eq!(
+        diff_schema(&original, &renamed, DiffMode::Declared)[0].path,
+        "logical.naming"
+    );
+    assert!(diff_schema(&original, &renamed, DiffMode::Observed).is_empty());
+    let a = canonicalize_source("entity A { id: uuid primary, userName: string, }").unwrap();
+    let b = canonicalize_source("entity A { id: uuid primary, username: string, }").unwrap();
+    assert_ne!(a.digest(), b.digest());
+    assert!(diff_storage(&a, &b).is_empty());
+    let mut a = original.clone();
+    let mut relation = a.logical.relations[0].clone();
+    relation.source_columns = Some(vec!["tenant".into(), "author".into()]);
+    relation.target_columns = Some(vec!["tenant".into(), "id".into()]);
+    relation.name = "author".into();
+    let mut second = relation.clone();
+    second.name = "editor".into();
+    second.source_columns = Some(vec!["tenant".into(), "editor".into()]);
+    a.logical.relations = vec![relation, second];
+    let mut b = a.clone();
+    b.logical.relations.swap(0, 1);
+    b.logical.relations[0].name = "author".into();
+    b.logical.relations[1].name = "editor".into();
+    assert_ne!(a.digest(), b.digest());
+    assert!(diff_storage(&a, &b).is_empty());
+}
+
+#[test]
+fn relation_sides_share_one_constraint() {
+    let mut versions = Vec::new();
+    for (many, one) in [
+        ("children: [Child] via parent_id,", ""),
+        ("", "parent: Parent,"),
+        ("children: [Child] via parent_id,", "parent: Parent,"),
+    ] {
+        let source = format!(
+            "entity Parent {{ id: uuid primary, {many} }}
+             entity Child {{ id: uuid primary, parent_id: uuid, {one} }}"
+        );
+        let model = canonicalize_source(&source).unwrap();
+        assert_eq!(
+            model
+                .storage
+                .tables
+                .iter()
+                .map(|t| t.foreign_keys.len())
+                .sum::<usize>(),
+            1
+        );
+        versions.push(model.storage);
+    }
+    assert!(versions.windows(2).all(|pair| pair[0] == pair[1]));
+    let err = canonicalize_source(
+        "entity A { id: uuid primary, items: [Item] via owner_id, }
+         entity B { id: uuid primary, items: [Item] via owner_id, }
+         entity Item { id: uuid primary, owner_id: uuid, }",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("A.items") && err.contains("B.items"), "{err}");
 }

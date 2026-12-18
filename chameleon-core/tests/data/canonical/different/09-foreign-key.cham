@@ -1,4 +1,4 @@
-// the has-many relation, and its foreign key, is removed
+// the has-many relation is removed; belongs-to still declares the key
 entity Customer {
     id: uuid primary default uuid(),
     email: string unique,

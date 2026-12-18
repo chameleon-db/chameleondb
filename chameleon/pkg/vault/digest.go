@@ -19,7 +19,7 @@ import (
 // snapshot bytes (VersionEntry.Hash) stays, and keeps its own job: detecting a
 // snapshot that changed after it was registered ('chameleon verify').
 //
-// Vaults written before v1.4.0 have no digests. Until MigrateSchemaDigests
+// Earlier vaults have missing or chm1 digests. Until MigrateSchemaDigests
 // records them (on the next 'migrate --apply'), a digest is computed in memory
 // from the stored snapshot, and only from a snapshot that passes its content
 // hash. When no digest is available on either side, the comparison falls back
@@ -43,10 +43,26 @@ func IsSchemaDigest(value string) bool {
 	return ok && isLowerHex(rest, 64)
 }
 
+const previousPrefix = "chm1:sha256:"
+
+// IsOlderDigest recognizes only the previous format with a valid hash.
+func IsOlderDigest(value string) bool {
+	hash, ok := strings.CutPrefix(value, previousPrefix)
+	return ok && isLowerHex(hash, 64)
+}
+
+// Unknown formats and previously recorded failures are left untouched.
+func needsDigest(entry *VersionEntry) bool {
+	return entry.SchemaDigestError == "" && (entry.SchemaDigest == "" || IsOlderDigest(entry.SchemaDigest))
+}
+
 // ShortID is the form shown to people: the first 12 hex digits of a digest,
-// without its "chm1:sha256:" prefix, or of a content hash.
+// without its format prefix, or of a content hash.
 func ShortID(value string) string {
 	rest := strings.TrimPrefix(value, ffi.SchemaDigestPrefix)
+	if IsOlderDigest(value) {
+		rest = strings.TrimPrefix(value, previousPrefix)
+	}
 	if len(rest) > 12 {
 		return rest[:12]
 	}
@@ -106,12 +122,12 @@ func (v *Vault) readVerifiedSnapshot(entry *VersionEntry) ([]byte, error) {
 }
 
 // VersionDigest returns the digest that identifies entry: the recorded one,
-// or, for a version registered before v1.4.0 and not migrated yet, one
+// or, for a missing or chm1 digest, one
 // computed in memory from its snapshot. It returns "" when the version has
 // no digest: the snapshot has no canonical form, or it fails its content
 // hash. Nothing is written.
 func (v *Vault) VersionDigest(entry *VersionEntry) string {
-	if entry.SchemaDigest != "" || entry.SchemaDigestError != "" {
+	if !needsDigest(entry) {
 		return entry.SchemaDigest
 	}
 	content, err := v.readVerifiedSnapshot(entry)
@@ -139,7 +155,8 @@ func (v *Vault) CompareWithVersion(entry *VersionEntry, content []byte) (same bo
 
 // DigestMigration is what MigrateSchemaDigests did for one version.
 type DigestMigration struct {
-	Version string
+	PreviousDigest string
+	Version        string
 	// Hash is the content hash of the version, unchanged.
 	Hash string
 	// SchemaDigest is the digest recorded, or "".
@@ -152,7 +169,7 @@ type DigestMigration struct {
 }
 
 // MigrateSchemaDigests records a schema digest for every version that has
-// neither a digest nor a recorded reason (versions registered before v1.4.0).
+// a missing or chm1 digest and no recorded failure.
 //
 // For each such version the stored snapshot is first checked against its
 // content hash; a snapshot that fails is skipped and nothing is recorded for
@@ -172,10 +189,10 @@ func (v *Vault) MigrateSchemaDigests() ([]DigestMigration, error) {
 	changed := false
 	for i := range v.Manifest.Versions {
 		entry := &v.Manifest.Versions[i]
-		if entry.SchemaDigest != "" || entry.SchemaDigestError != "" {
+		if !needsDigest(entry) {
 			continue
 		}
-		result := DigestMigration{Version: entry.Version, Hash: entry.Hash}
+		result := DigestMigration{Version: entry.Version, Hash: entry.Hash, PreviousDigest: entry.SchemaDigest}
 		content, err := v.readVerifiedSnapshot(entry)
 		if err != nil {
 			result.Skipped = true
@@ -187,6 +204,7 @@ func (v *Vault) MigrateSchemaDigests() ([]DigestMigration, error) {
 			entry.SchemaDigest = digest
 			result.SchemaDigest = digest
 		} else {
+			entry.SchemaDigest = ""
 			entry.SchemaDigestError = err.Error()
 			result.Reason = err.Error()
 		}
@@ -206,6 +224,9 @@ func (v *Vault) MigrateSchemaDigests() ([]DigestMigration, error) {
 			continue
 		}
 		details := map[string]string{"hash": r.Hash}
+		if r.PreviousDigest != "" {
+			details["previous_schema_digest"] = r.PreviousDigest
+		}
 		if r.SchemaDigest != "" {
 			details["action"] = "schema_digest_added"
 			details["schema_digest"] = r.SchemaDigest

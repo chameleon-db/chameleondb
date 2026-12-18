@@ -1,0 +1,6 @@
+// Nullable parent forms a self-reference.
+entity Category {
+    id: uuid primary,
+    parent_id: uuid nullable,
+    parent: Category,
+}

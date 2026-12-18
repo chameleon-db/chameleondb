@@ -1,4 +1,4 @@
-//! Golden test vectors of the canonical schema digest (`chm1`, ADR-0005).
+//! Golden test vectors of the canonical schema digest (`chm2`, ADR-0005).
 //!
 //! Layout and update procedure: `tests/data/canonical/README.md`.
 //! Set `CHAMELEON_UPDATE_GOLDEN=1` to rewrite the expected files; review the
@@ -195,7 +195,7 @@ fn foreign_table_canonical_form_is_recorded() {
 /// Migration path for existing vault hashes, shown on the equivalent group.
 ///
 /// Today the vault stores SHA-256 of the raw file bytes (64 hex digits, no
-/// prefix). Re-hashing a stored snapshot under `chm1` gives a prefixed digest;
+/// prefix). Re-hashing a stored snapshot under `chm2` gives a prefixed digest;
 /// both values can be kept side by side and told apart without a flag. Four
 /// snapshots that differ only in form have four legacy hashes and one digest.
 #[test]
@@ -224,4 +224,87 @@ fn legacy_vault_hashes_can_be_rehashed_and_told_apart() {
     canonical.dedup();
     assert_eq!(legacy.len(), files.len());
     assert_eq!(canonical.len(), 1);
+}
+
+#[test]
+fn previous_vectors_are_recognized_without_changing_their_identity() {
+    use chameleon::canonical::{classify_digest, DigestKind};
+    use sha2::{Digest, Sha256};
+    let legacy = read(&data_dir().join("chm1.txt"));
+    assert_eq!(legacy.lines().count(), 8);
+    for line in legacy.lines() {
+        let (digest, json) = line.split_once(' ').unwrap();
+        let doc: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(doc["format"], "chm1");
+        assert_eq!(classify_digest(digest), DigestKind::OlderCanonical);
+        assert_eq!(
+            digest,
+            format!("chm1:sha256:{:x}", Sha256::digest(json.as_bytes()))
+        );
+    }
+}
+
+#[test]
+fn ddl_covers_canonical_constraints_or_fails_before_rendering() {
+    use chameleon::migration::{generate_migration, MigrationError};
+    let mut inputs = cham_files(&data_dir().join("vectors"));
+    inputs.extend(cham_files(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples"),
+    ));
+    for path in inputs {
+        let source = read(&path);
+        let model = canonicalize_source(&source).unwrap();
+        let ddl = generate_migration(&chameleon::parse_schema(&source).unwrap());
+        let expected_error = match path.file_stem().unwrap().to_str().unwrap() {
+            "010-self-reference" => Some("self-reference"),
+            "011-cycle" => Some("foreign key cycle"),
+            _ => None,
+        };
+        if let Some(expected) = expected_error {
+            assert!(
+                matches!(ddl,Err(MigrationError::NotYetSupported{construct,..}) if construct==expected),
+                "{path:?}"
+            );
+            continue;
+        }
+        let ddl = ddl.unwrap_or_else(|err| panic!("{path:?}: {err}"));
+        assert_eq!(model.storage.tables.len(), ddl.statements.len());
+        for table in model.storage.tables {
+            let prefix = format!("CREATE TABLE IF NOT EXISTS {} (", table.name);
+            let sql = &ddl
+                .statements
+                .iter()
+                .find(|(_, sql)| sql.starts_with(&prefix))
+                .unwrap()
+                .1;
+            let column = |name: &str| {
+                sql.lines()
+                    .find(|line| {
+                        line.trim_start()
+                            .to_ascii_lowercase()
+                            .starts_with(&format!("{name} "))
+                    })
+                    .unwrap()
+            };
+            for name in table.primary_key {
+                assert!(column(&name).contains("PRIMARY KEY"));
+            }
+            for unique in table.unique {
+                assert_eq!(unique.len(), 1);
+                assert!(column(&unique[0]).contains("UNIQUE"));
+            }
+            assert_eq!(
+                sql.matches("FOREIGN KEY (").count(),
+                table.foreign_keys.len()
+            );
+            for fk in table.foreign_keys {
+                assert!(sql.contains(&format!(
+                    "FOREIGN KEY ({}) REFERENCES {}({})",
+                    fk.columns.join(", "),
+                    fk.referenced_table,
+                    fk.referenced_columns.join(", ")
+                )));
+            }
+        }
+    }
 }

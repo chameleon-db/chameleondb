@@ -215,11 +215,11 @@ func TableToEntity(tableName string) (string, error) {
 }
 
 // SchemaDigestPrefix starts every canonical digest of the current format.
-const SchemaDigestPrefix = "chm1:sha256:"
+const SchemaDigestPrefix = "chm2:sha256:"
 
 // SchemaDigest returns the canonical digest of a schema, implemented in the
 // Rust core (chameleon-core/src/canonical, ADR-0005):
-// "chm1:sha256:<64 hex digits>". Two schemas that differ only in formatting,
+// "chm2:sha256:<64 hex digits>". Two schemas that differ only in formatting,
 // comments or declaration order share it.
 //
 // source is .cham text. The error says why there is no digest: the schema

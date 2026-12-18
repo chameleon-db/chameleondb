@@ -72,7 +72,8 @@ These are the facts the redesign must address; details of security findings are 
 - Two languages joined by cgo make building and installing harder ([ADR-0011](../adr/0011-language-runtime-and-distribution.md)).
 - Behaviour is duplicated in Rust and Go for mutations.
 - Generated SQL is not guaranteed to be deterministic.
-- Since v1.4.0 the vault identifies a schema version by its canonical digest (`chm1:sha256:…`, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. Versions registered before v1.4.0 get a digest the first time `migrate --apply` runs, when their snapshot passes its byte hash and still parses.
+- The vault identifies a schema version by its canonical digest (`chm2:sha256:…` on the v1.5 development branch, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. On apply, the vault computes missing and previous-format digests from verified snapshots that still parse and type-check.
+- In the v1.5 development branch, migration order follows canonical foreign keys from both relation directions. The generator currently rejects self-references, cycles and names requiring quoting. Support for these cases is planned in S3.
 - The vault is a set of local files; its integrity checks detect accidental or unexpected change, not a privileged user who edits files and hashes.
 - Only PostgreSQL is supported, and introspection covers a subset of objects.
 - Several documents describe capabilities beyond what the code does; they are being corrected.
@@ -121,7 +122,7 @@ flowchart TB
 
 | Area | Today | Target |
 |---|---|---|
-| Schema identity | Canonical digest `chm1` in the vault (since v1.4.0); SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
+| Schema identity | Canonical digest `chm2` on the development branch; SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
 | Source languages | `.cham` | `.cham` plus SQL import and introspection into one model |
 | Backends | PostgreSQL | PostgreSQL and SQLite behind adapters |
 | Control | Local modes, password | Levels of control verified against database roles |

@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chameleon-db/chameleondb/chameleon/internal/state"
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/vault"
+	"github.com/stretchr/testify/require"
 )
 
 // Schema digest in the vault (E1-13, ADR-0005), end to end: a project whose
@@ -100,7 +104,7 @@ func TestCLISchemaDigestOnV133Vault(t *testing.T) {
 	schema, _ := env.Data["schema"].(map[string]any)
 	digest, _ := schema["schema_digest"].(string)
 	if schema["state"] != "up_to_date" || schema["compared_by"] != "schema_digest" ||
-		!strings.HasPrefix(digest, "chm1:sha256:") || schema["hash"] != v003Hash {
+		!strings.HasPrefix(digest, "chm2:sha256:") || schema["hash"] != v003Hash {
 		t.Fatalf("status before apply: %v", schema)
 	}
 
@@ -118,12 +122,12 @@ func TestCLISchemaDigestOnV133Vault(t *testing.T) {
 	if !tableExists(t, "users") || !tableExists(t, "posts") {
 		t.Fatal("tables were not created")
 	}
-	if strings.Contains(r.stderr, "chm1:sha256:") {
+	if strings.Contains(r.stderr, "chm2:sha256:") {
 		t.Errorf("human output should show the digest without its prefix:\n%s", r.stderr)
 	}
 
 	migrated := p.vaultFile("manifest.json")
-	if strings.Count(migrated, `"schema_digest": "chm1:sha256:`) != 2 ||
+	if strings.Count(migrated, `"schema_digest": "chm2:sha256:`) != 2 ||
 		strings.Count(migrated, `"schema_digest_error"`) != 1 ||
 		!strings.Contains(migrated, `"hash": "`+v003Hash+`"`) {
 		t.Fatalf("manifest after the first apply:\n%s", migrated)
@@ -197,4 +201,94 @@ func TestCLIEditedV133SnapshotBlocksApply(t *testing.T) {
 	if env.Data["valid"] != false {
 		t.Fatalf("verify: %v", env.Data)
 	}
+}
+
+func TestCLIUpgradeCHM1(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(digestV003Schema)
+	p.installV133Vault("clean")
+	old := "chm1:sha256:" + strings.Repeat("a", 64)
+	before := strings.Replace(p.vaultFile("manifest.json"), `"version": "v003",`, `"version": "v003", "schema_digest": "`+old+`",`, 1)
+	if err := os.WriteFile(filepath.Join(p.dir, ".chameleon", "vault", "manifest.json"), []byte(before), 0644); err != nil {
+		t.Fatal(err)
+	}
+	r := p.run(nil, "verify", "--json")
+	report := p.want(r, 0)
+	require.Equal(t, 1, report.SchemaVersion)
+	require.Contains(t, r.stderr, "recorded with an older format")
+	versions, ok := report.Data["versions"].([]any)
+	require.True(t, ok)
+	require.Len(t, versions, 3)
+	found := false
+	for _, raw := range versions {
+		version, ok := raw.(map[string]any)
+		require.True(t, ok)
+		if version["version"] == "v003" {
+			require.Equal(t, old, version["schema_digest"])
+			require.Equal(t, true, version["older_format"])
+			found = true
+		} else {
+			require.NotContains(t, version, "older_format")
+		}
+	}
+	require.True(t, found)
+	p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0)
+	if p.vaultFile("manifest.json") != before {
+		t.Fatal("preview persisted the upgrade")
+	}
+	env := p.want(p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword}, "migrate", "--apply", "--json", "--no-input", "--set-mode", "standard"), 0)
+	after := p.vaultFile("manifest.json")
+	verified := p.run(nil, "verify", "--json")
+	p.want(verified, 0)
+	require.NotContains(t, verified.stdout, `"older_format"`)
+	if env.Data["version"] != "v003" || strings.Contains(after, old) || strings.Count(after, "chm2:sha256:") != 2 || !strings.Contains(p.vaultFile("integrity.log"), old) {
+		t.Fatal("upgrade did not preserve the version and record the transition")
+	}
+	p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+	if p.vaultFile("manifest.json") != after {
+		t.Fatal("second apply rewrote the manifest")
+	}
+}
+
+func TestCLIRejectsUnsupportedDDLBeforeExecution(t *testing.T) {
+	p := newCLIProject(t)
+	// A table that would sort first exposes any partial DDL execution.
+	p.writeSchema(`entity Anchor { id: uuid primary, }
+entity Category { id: uuid primary, parent_id: uuid nullable, parent: Category, }`)
+	p.installV133Vault("clean")
+	var firstMessage string
+	check := func(flag string) {
+		t.Helper()
+		before := p.vaultFile("manifest.json")
+		r := p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword}, "migrate", flag, "--json", "--no-input")
+		report := p.want(r, 1)
+		message := report.Errors[0].Message
+		require.Contains(t, message, "self-reference at 'categories'")
+		require.Contains(t, message, "later v1.5 stage")
+		if firstMessage == "" {
+			firstMessage = message
+		}
+		require.Equal(t, firstMessage, message)
+		require.Empty(t, report.Data["sql"])
+		require.False(t, tableExists(t, "anchors"))
+		require.False(t, tableExists(t, "categories"))
+		require.Equal(t, before, p.vaultFile("manifest.json"))
+	}
+	check("--dry-run")
+	check("--apply")
+
+	// Model an already-applied version from before the temporary S1 guard.
+	v := vault.NewVault(p.dir)
+	require.NoError(t, v.SetParanoidMode("standard"))
+	source := filepath.Join(p.dir, "schemas", "app.cham")
+	entry, err := v.RegisterVersion(source, "fixture", "existing schema")
+	require.NoError(t, err)
+	tracker, err := state.NewTracker(filepath.Join(p.dir, ".chameleon", "state"))
+	require.NoError(t, err)
+	require.NoError(t, tracker.AddMigration(&state.Migration{Version: entry.Version, Status: "applied"}))
+	changed, _, err := v.DetectChanges(source)
+	require.NoError(t, err)
+	require.False(t, changed)
+	check("--dry-run")
+	check("--apply")
 }

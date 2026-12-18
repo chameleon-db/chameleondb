@@ -158,7 +158,7 @@ char *chameleon_entity_to_table(const char *entity_name, char **error_out);
 char *chameleon_table_to_entity(const char *table_name, char **error_out);
 
 /**
- * Canonical digest of a schema, `chm1:sha256:<64 hex>` (ADR-0005): the
+ * Canonical digest of a schema, `chm2:sha256:<64 hex>` (ADR-0005): the
  * identity of what the schema means, independent of formatting, comments
  * and declaration order. `source` is `.cham` text; it is parsed, type-checked
  * and canonicalized.

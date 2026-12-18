@@ -162,7 +162,7 @@ func TestMigrateVaultDigestsRecordsAndIsStable(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := readManifest(t, dir)
-	if strings.Count(first, `"schema_digest": "chm1:sha256:`) != 2 || !strings.Contains(first, `"schema_digest_error"`) {
+	if strings.Count(first, `"schema_digest": "chm2:sha256:`) != 2 || !strings.Contains(first, `"schema_digest_error"`) {
 		t.Fatalf("manifest after migration:\n%s", first)
 	}
 
@@ -183,7 +183,7 @@ func TestMigrateVaultDigestsRecordsAndIsStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := versionIdentity(v, current); got != "digest "+vault.ShortID(current.SchemaDigest) || strings.Contains(got, "chm1") {
+	if got := versionIdentity(v, current); got != "digest "+vault.ShortID(current.SchemaDigest) || strings.Contains(got, "chm2") {
 		t.Fatalf("versionIdentity = %q", got)
 	}
 	noDigest, _ := v.GetVersion("v002")

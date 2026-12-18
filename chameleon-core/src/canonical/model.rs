@@ -1,4 +1,4 @@
-//! Data types of the canonical schema model, format `chm1`.
+//! Data types of the canonical schema model, format `chm2`.
 //!
 //! Every struct declares its fields in alphabetical order of their serialized
 //! names, and every collection is kept sorted by the builder. The encoder
@@ -31,7 +31,7 @@ pub struct Storage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Table {
-    /// Sorted by name. Column order is not semantic in `chm1`.
+    /// Sorted by name. Column order is not semantic in `chm2`.
     pub columns: Vec<Column>,
     /// Sorted, without duplicates.
     pub foreign_keys: Vec<ForeignKey>,
@@ -66,8 +66,37 @@ pub struct CanonicalDefault {
 pub struct ForeignKey {
     /// Referencing columns, paired by position with `referenced_columns`.
     pub columns: Vec<String>,
+    pub on_delete: Option<Action>,
+    pub on_update: Option<Action>,
     pub referenced_columns: Vec<String>,
     pub referenced_table: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Cascade,
+    Restrict,
+    #[serde(rename = "set null")]
+    SetNull,
+    #[serde(rename = "set default")]
+    SetDefault,
+    #[serde(rename = "no action")]
+    NoAction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Naming {
+    Plural,
+    Exact,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LogicalField {
+    pub column: String,
+    pub entity: String,
+    pub name: String,
 }
 
 /// Logical section: entity and relation names used by the runtime API.
@@ -75,6 +104,9 @@ pub struct ForeignKey {
 pub struct Logical {
     /// Sorted by entity name.
     pub entities: Vec<EntityName>,
+    /// Sorted by (entity, name).
+    pub fields: Vec<LogicalField>,
+    pub naming: Naming,
     /// Sorted by (entity, name).
     pub relations: Vec<LogicalRelation>,
 }
@@ -88,12 +120,12 @@ pub struct EntityName {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct LogicalRelation {
     pub entity: String,
-    /// Column that holds the key, when it can be resolved.
-    pub key: Option<String>,
     /// `has_many` or `belongs_to`.
     pub kind: String,
     pub name: String,
+    pub source_columns: Option<Vec<String>>,
     pub target: String,
+    pub target_columns: Option<Vec<String>>,
 }
 
 /// A construct the subset does not represent. Listed, never dropped.

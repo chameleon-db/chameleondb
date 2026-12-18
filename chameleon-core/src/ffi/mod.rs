@@ -648,7 +648,7 @@ pub unsafe extern "C" fn chameleon_table_to_entity(
     string_call(table_name, error_out, table_to_entity)
 }
 
-/// Canonical digest of a schema, `chm1:sha256:<64 hex>` (ADR-0005): the
+/// Canonical digest of a schema, `chm2:sha256:<64 hex>` (ADR-0005): the
 /// identity of what the schema means, independent of formatting, comments
 /// and declaration order. `source` is `.cham` text; it is parsed, type-checked
 /// and canonicalized.
@@ -789,7 +789,7 @@ mod tests {
         let (out, err) = naming(chameleon_schema_digest, input.as_ptr());
         assert_eq!(err, None);
         assert_eq!(out.as_deref(), Some(expected.as_str()));
-        assert!(out.unwrap().starts_with("chm1:sha256:"));
+        assert!(out.unwrap().starts_with("chm2:sha256:"));
 
         // Formatting and comments do not change the digest.
         let reformatted =
@@ -876,7 +876,7 @@ mod tests {
 
     #[test]
     fn test_generate_migration_ffi_handles_null_error_out_and_nul_bytes() {
-        let json = schema_json("entity A { id: uuid primary, s: string default \"x\", }");
+        let json = schema_json("entity Sample { id: uuid primary, s: string default \"x\", }");
         unsafe {
             assert_eq!(
                 chameleon_generate_migration(json.as_ptr(), ptr::null_mut()),
