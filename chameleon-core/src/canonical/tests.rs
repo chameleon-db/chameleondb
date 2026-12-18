@@ -285,6 +285,46 @@ fn relation_kinds_without_grammar_are_listed_as_unsupported() {
 }
 
 #[test]
+fn missing_relation_columns_are_explicit_nulls_in_json() {
+    let mut schema = Schema::new();
+    let mut child = entity_with_id("Child");
+    for (name, kind) in [
+        ("owner", RelationKind::BelongsTo),
+        ("other", RelationKind::HasOne),
+    ] {
+        child.add_relation(Relation {
+            name: name.into(),
+            kind,
+            target_entity: "Parent".into(),
+            foreign_key: None,
+            through: None,
+        });
+    }
+    schema.add_entity(child);
+    schema.add_entity(entity_with_id("Parent"));
+    // An unchecked AST can still contain a relation without a resolvable key.
+    let model = canonicalize(&schema).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&model.to_canonical_json()).unwrap();
+    let relations = json["logical"]["relations"].as_array().unwrap();
+    assert_eq!(relations.len(), 2);
+    for relation in relations {
+        for key in ["source_columns", "target_columns"] {
+            assert_eq!(relation.get(key), Some(&serde_json::Value::Null));
+        }
+        let name = relation["name"].as_str().unwrap();
+        let construct = if name == "owner" {
+            "unresolved_relation"
+        } else {
+            "relation_kind"
+        };
+        assert!(model
+            .unsupported
+            .iter()
+            .any(|u| u.path == format!("Child.{name}") && u.construct == construct));
+    }
+}
+
+#[test]
 fn composite_primary_key_is_listed_as_unsupported() {
     let mut schema = Schema::new();
     let mut a = entity_with_id("A");
