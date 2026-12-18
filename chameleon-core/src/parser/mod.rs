@@ -54,7 +54,7 @@ pub(crate) fn unescape_string_literal(
 }
 
 /// Convert byte offset to (line, column) in source text
-fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
+pub(crate) fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
 
@@ -75,7 +75,7 @@ fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
 }
 
 /// Extract a snippet of source code around a position
-fn extract_snippet(source: &str, line: usize, column: usize) -> String {
+pub(crate) fn extract_snippet(source: &str, line: usize, column: usize) -> String {
     let lines: Vec<&str> = source.lines().collect();
 
     if line == 0 || line > lines.len() {
@@ -173,28 +173,26 @@ fn add_suggestions(mut detail: ParseErrorDetail) -> ParseErrorDetail {
         }
     }
 
-    // Check for common syntax mistakes based on message
-    if detail.message.contains("expected one of") && detail.message.contains("\":\"") {
-        if detail.suggestion.is_none() {
-            detail.suggestion =
-                Some("Fields must have a type after the colon.\nExample: name: string".to_string());
+    // Only suggest tokens the parser expected, never the offending token.
+    if detail.suggestion.is_none() {
+        let expected = detail
+            .message
+            .rsplit_once("expected one of: ")
+            .map(|(_, list)| list);
+        detail.suggestion = match expected {
+            Some("identifier") => Some("Provide a name here, for example User or user_id."),
+            Some(r#"":""#) => {
+                Some("Separate a field and its type with a colon.\nExample: name: string")
+            }
+            Some(r#""{""#) => {
+                Some("Entity definitions must have an opening brace.\nExample: entity User {")
+            }
+            Some(r#""}""#) => {
+                Some("Missing closing brace. Check that all entities are properly closed.")
+            }
+            _ => None,
         }
-    } else if detail.message.contains("expected one of") && detail.message.contains("\"{\"") {
-        if detail.suggestion.is_none() {
-            detail.suggestion = Some(
-                "Entity definitions must have an opening brace.\nExample: entity User {"
-                    .to_string(),
-            );
-        }
-    } else if detail.message.contains("expected one of") && detail.message.contains("\"}\"") {
-        if detail.suggestion.is_none() {
-            detail.suggestion = Some(
-                "Missing closing brace. Check that all entities are properly closed.".to_string(),
-            );
-        }
-    } else if detail.message.contains("Unexpected end of file") && detail.suggestion.is_none() {
-        detail.suggestion =
-            Some("The file ended unexpectedly. You may be missing a closing brace }".to_string());
+        .map(str::to_owned);
     }
 
     detail

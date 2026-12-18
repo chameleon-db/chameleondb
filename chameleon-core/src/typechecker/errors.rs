@@ -61,7 +61,7 @@ pub enum TypeCheckError {
     InvalidVectorDimension { entity: String, field: String },
 
     // Foreign keys
-    #[error("Relation '{relation}' in '{entity}' uses foreign key '{target}.{foreign_key}' of type '{fk_type}', but '{entity}' has primary key '{pk}' of type '{pk_type}'")]
+    #[error("Relation '{relation}' in '{entity}' uses foreign key '{target}.{foreign_key}' of type '{fk_type}', but '{entity}' has referenced field '{pk}' of type '{pk_type}'")]
     ForeignKeyTypeMismatch {
         entity: String,
         relation: String,
@@ -72,12 +72,8 @@ pub enum TypeCheckError {
         pk_type: String,
     },
 
-    #[error("Relation '{relation}' in '{entity}' is a has-many, which requires '{entity}' to have a primary key named 'id' (found '{primary_key}')")]
-    UnsupportedParentKey {
-        entity: String,
-        relation: String,
-        primary_key: String,
-    },
+    #[error("{path}: {reason}")]
+    InvalidDeclaration { path: String, reason: String },
 
     // Circular dependencies
     #[error("Circular dependency detected: {cycle:?}")]
@@ -101,7 +97,7 @@ pub enum TypeCheckError {
     },
 
     #[error(
-        "Entity '{entity}' maps to table '{table}', which is not a valid table name: it must be ASCII letters, digits or '_', start with a letter or '_', and be at most 63 bytes ({len} bytes); shorten the entity name"
+        "Entity '{entity}' maps to table '{table}', which is not a valid table name: expected a nonempty name without NUL or double quotes, at most 63 bytes ({len} bytes)"
     )]
     InvalidTableName {
         entity: String,
@@ -109,9 +105,7 @@ pub enum TypeCheckError {
         len: usize,
     },
 
-    #[error(
-        "Fields '{first}' and '{second}' in entity '{entity}' both map to column '{column}' (column names are case-insensitive); rename one of them"
-    )]
+    #[error("Fields '{entity}.{first}' and '{entity}.{second}' both map to column '{column}'")]
     ColumnNameCollision {
         entity: String,
         first: String,
@@ -120,7 +114,7 @@ pub enum TypeCheckError {
     },
 
     #[error(
-        "Field '{field}' in '{entity}' is not a valid column name: it must be ASCII letters, digits or '_', start with a letter or '_', and be at most 63 bytes ({len} bytes)"
+        "Field '{field}' in '{entity}' is not a valid column name: expected a nonempty name without NUL or double quotes, at most 63 bytes ({len} bytes)"
     )]
     InvalidColumnName {
         entity: String,
@@ -148,4 +142,38 @@ pub enum TypeCheckError {
         field_type: String,
         function: String,
     },
+}
+
+impl TypeCheckError {
+    /// Offsets exist only for source parsing, never for a deserialized AST.
+    pub fn offset(&self, schema: &crate::ast::Schema) -> Option<usize> {
+        let (entity, item): (&str, &str) = match self {
+            Self::InvalidDeclaration { path, .. } => path.split_once('.')?,
+            Self::TableNameCollision { second, .. } => (second, ""),
+            Self::ColumnNameCollision { entity, second, .. } => (entity, second),
+            Self::InvalidTableName { entity, .. } | Self::MissingPrimaryKey { entity } => {
+                (entity, "")
+            }
+            Self::MultiplePrimaryKeys { entity, .. } => (entity, "#primary"),
+            Self::InvalidColumnName { entity, field, .. }
+            | Self::NullablePrimaryKey { entity, field }
+            | Self::AnnotationOnConstrainedField { entity, field, .. } => (entity, field),
+            Self::UnknownRelationTarget {
+                entity, relation, ..
+            }
+            | Self::InvalidForeignKey {
+                entity, relation, ..
+            }
+            | Self::ForeignKeyTypeMismatch {
+                entity, relation, ..
+            }
+            | Self::MissingForeignKey { entity, relation }
+            | Self::InvalidBelongsTo {
+                entity, relation, ..
+            } => (entity, relation),
+            _ => return None,
+        };
+        let offsets = &schema.get_entity(entity)?.offsets;
+        offsets.get(item).or_else(|| offsets.get("")).copied()
+    }
 }

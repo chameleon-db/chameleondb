@@ -209,46 +209,67 @@ impl Schema {
         self.entities.iter_mut().find(|e| e.name == name)
     }
 
-    /// Column of `entity` that holds the key of a BelongsTo relation.
-    ///
-    /// The DSL has no `via` for BelongsTo, so the key is found, in order:
-    /// 1. an explicit `foreign_key` on the relation;
-    /// 2. the `via` of the has-many on the target that points back at `entity`
-    ///    (`User.posts: [Post] via author_id` gives `Post.author` the key `author_id`);
-    /// 3. a field named `<relation>_id` on `entity`.
-    ///
-    /// With several has-many relations pointing back, `<relation>_id` breaks the tie.
+    /// Resolve ordered logical fields on the referencing side. A single
+    /// inverse declaration takes precedence over the conventional name.
+    pub fn relation_key(
+        &self,
+        entity: &Entity,
+        relation: &Relation,
+    ) -> Result<Vec<String>, BelongsToKeyError> {
+        if let Some(key) = relation.declared_key() {
+            return Ok(key);
+        }
+        if relation.kind != RelationKind::BelongsTo {
+            return Err(BelongsToKeyError::Missing);
+        }
+        let conventional = vec![format!("{}_id", relation.name)];
+        let mut candidates: Vec<_> = self
+            .get_entity(&relation.target_entity)
+            .into_iter()
+            .flat_map(|target| target.relations.values())
+            .filter(|r| r.kind == RelationKind::HasMany && r.target_entity == entity.name)
+            .filter_map(Relation::declared_key)
+            .filter(|key| key.iter().all(|f| entity.fields.contains_key(f)))
+            .collect();
+        candidates.sort();
+        candidates.dedup();
+        match candidates.len() {
+            1 => Ok(candidates.remove(0)),
+            0 if entity.fields.contains_key(&conventional[0]) => Ok(conventional),
+            0 => Err(BelongsToKeyError::Missing),
+            _ if candidates.contains(&conventional) => Ok(conventional),
+            _ => Err(BelongsToKeyError::Ambiguous(
+                candidates.into_iter().map(|k| k.join(", ")).collect(),
+            )),
+        }
+    }
+
+    /// The current query runtime accepts only single-column joins.
     pub fn belongs_to_key(
         &self,
         entity: &Entity,
         relation: &Relation,
     ) -> Result<String, BelongsToKeyError> {
-        if let Some(fk) = &relation.foreign_key {
-            return Ok(fk.clone());
+        match self.relation_key(entity, relation)?.as_slice() {
+            [field] => Ok(field.clone()),
+            _ => Err(BelongsToKeyError::Missing),
         }
+    }
+}
 
-        let conventional = format!("{}_id", relation.name);
-        let mut candidates: Vec<String> = self
-            .get_entity(&relation.target_entity)
-            .map(|target| {
-                target
-                    .relations
-                    .values()
-                    .filter(|r| r.kind == RelationKind::HasMany && r.target_entity == entity.name)
-                    .filter_map(|r| r.foreign_key.clone())
-                    .filter(|fk| entity.fields.contains_key(fk))
-                    .collect()
-            })
-            .unwrap_or_default();
-        candidates.sort();
-        candidates.dedup();
-
-        match candidates.len() {
-            1 => Ok(candidates.remove(0)),
-            0 if entity.fields.contains_key(&conventional) => Ok(conventional),
-            0 => Err(BelongsToKeyError::Missing),
-            _ if candidates.contains(&conventional) => Ok(conventional),
-            _ => Err(BelongsToKeyError::Ambiguous(candidates)),
+impl Relation {
+    fn declared_key(&self) -> Option<Vec<String>> {
+        if !self.options.composite.is_empty() {
+            Some(self.options.composite.clone())
+        } else {
+            self.foreign_key.clone().map(|key| vec![key])
+        }
+    }
+    pub fn referenced_fields(&self, owner: &Entity) -> Vec<String> {
+        if self.options.references.is_empty() {
+            owner.primary_fields()
+        } else {
+            self.options.references.clone()
         }
     }
 }
@@ -289,6 +310,17 @@ impl Entity {
         let mut relations: Vec<&Relation> = self.relations.values().collect();
         relations.sort_by(|a, b| a.name.cmp(&b.name));
         relations
+    }
+
+    pub fn primary_fields(&self) -> Vec<String> {
+        if !self.storage.primary.is_empty() {
+            return self.storage.primary.clone();
+        }
+        self.sorted_fields()
+            .into_iter()
+            .filter(|f| f.primary_key)
+            .map(|f| f.name.clone())
+            .collect()
     }
 
     pub fn add_field(&mut self, field: Field) {

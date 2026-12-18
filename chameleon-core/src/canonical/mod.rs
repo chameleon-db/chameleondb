@@ -39,7 +39,7 @@ pub use model::*;
 pub use vocabulary::canonical_type;
 
 use crate::parser::parse_schema;
-use crate::typechecker::type_check;
+use crate::typechecker::checked_model;
 
 /// Identifier of the canonical format. Change it whenever the encoding or the
 /// meaning of any canonical value changes incompatibly.
@@ -123,13 +123,11 @@ impl std::error::Error for CanonicalError {}
 /// Parse, type-check and canonicalize `.cham` source.
 pub fn canonicalize_source(source: &str) -> Result<CanonicalSchema, CanonicalError> {
     let schema = parse_schema(source).map_err(|e| CanonicalError::Parse(e.to_string()))?;
-    let result = type_check(&schema);
-    if !result.errors.is_empty() {
-        let mut errors: Vec<String> = result.errors.iter().map(|e| e.to_string()).collect();
+    checked_model(&schema).map_err(|issues| {
+        let mut errors: Vec<String> = issues.iter().map(|e| e.to_string()).collect();
         errors.sort();
-        return Err(CanonicalError::TypeCheck(errors));
-    }
-    canonicalize(&schema)
+        CanonicalError::TypeCheck(errors)
+    })
 }
 
 impl CanonicalSchema {

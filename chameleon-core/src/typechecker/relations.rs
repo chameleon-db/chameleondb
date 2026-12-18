@@ -1,123 +1,147 @@
 use super::errors::TypeCheckError;
-use crate::ast::{BelongsToKeyError, RelationKind, Schema};
+use crate::ast::{Action, BelongsToKeyError, Entity, Relation, RelationKind, Schema};
+use std::collections::BTreeSet;
 
-/// Validates all relations in the schema
 pub fn check_relations(schema: &Schema) -> Vec<TypeCheckError> {
     let mut errors = Vec::new();
-
     for entity in &schema.entities {
         for relation in entity.sorted_relations() {
-            // 1. Target entity exists
-            if schema.get_entity(&relation.target_entity).is_none() {
-                errors.push(TypeCheckError::UnknownRelationTarget {
-                    entity: entity.name.clone(),
-                    relation: relation.name.clone(),
-                    target: relation.target_entity.clone(),
-                });
-                continue;
-            }
-
-            // 2. Foreign key exists in target entity
-            if let Some(fk) = &relation.foreign_key {
-                let target_entity = schema.get_entity(&relation.target_entity).unwrap();
-
-                if !target_entity.fields.contains_key(fk) {
-                    errors.push(TypeCheckError::InvalidForeignKey {
-                        entity: entity.name.clone(),
-                        relation: relation.name.clone(),
-                        target: relation.target_entity.clone(),
-                        foreign_key: fk.clone(),
-                    });
-                }
-            }
-
-            // 3. HasMany: parent key must be `id`, and the foreign key must have its type
-            if relation.kind == RelationKind::HasMany {
-                if let Some(fk) = &relation.foreign_key {
-                    let target_entity = schema.get_entity(&relation.target_entity).unwrap();
-                    let pk = entity.sorted_fields().into_iter().find(|f| f.primary_key);
-
-                    if let Some(pk) = pk {
-                        if pk.name != "id" {
-                            errors.push(TypeCheckError::UnsupportedParentKey {
-                                entity: entity.name.clone(),
-                                relation: relation.name.clone(),
-                                primary_key: pk.name.clone(),
-                            });
-                        }
-
-                        if let Some(fk_field) = target_entity.fields.get(fk) {
-                            if fk_field.field_type != pk.field_type {
-                                errors.push(TypeCheckError::ForeignKeyTypeMismatch {
-                                    entity: entity.name.clone(),
-                                    relation: relation.name.clone(),
-                                    target: relation.target_entity.clone(),
-                                    foreign_key: fk.clone(),
-                                    fk_type: format!("{:?}", fk_field.field_type),
-                                    pk: pk.name.clone(),
-                                    pk_type: format!("{:?}", pk.field_type),
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 3b. BelongsTo: the key must resolve to a field of this entity whose
-            //     type matches the primary key of the target, which must be `id`
-            if relation.kind == RelationKind::BelongsTo {
-                let target_entity = schema.get_entity(&relation.target_entity).unwrap();
-                let mut invalid = |reason: String| {
-                    errors.push(TypeCheckError::InvalidBelongsTo {
-                        entity: entity.name.clone(),
-                        relation: relation.name.clone(),
-                        reason,
-                    });
-                };
-
-                match schema.belongs_to_key(entity, relation) {
-                    Err(BelongsToKeyError::Missing) => invalid(format!(
-                        "no foreign key found; add a has-many with 'via <field>' on '{}', or a field named '{}_id'",
-                        target_entity.name, relation.name
-                    )),
-                    Err(BelongsToKeyError::Ambiguous(candidates)) => invalid(format!(
-                        "foreign key is ambiguous ({}); name the field '{}_id'",
-                        candidates.join(", "), relation.name
-                    )),
-                    Ok(fk) => match (entity.fields.get(&fk), target_entity.sorted_fields().into_iter().find(|f| f.primary_key)) {
-                        (None, _) => invalid(format!("'{}' has no field '{}'", entity.name, fk)),
-                        (Some(_), None) => {}
-                        (Some(fk_field), Some(pk)) => {
-                            if pk.name != "id" {
-                                invalid(format!(
-                                    "'{}' must have a primary key named 'id' (found '{}')",
-                                    target_entity.name, pk.name
-                                ));
-                            } else if fk_field.field_type != pk.field_type {
-                                invalid(format!(
-                                    "foreign key '{}' has type {:?}, but '{}.id' has type {:?}",
-                                    fk, fk_field.field_type, target_entity.name, pk.field_type
-                                ));
-                            }
-                        }
-                    },
-                }
-            }
-
-            // 4. HasMany relations MUST have a foreign key
-            if relation.kind == RelationKind::HasMany && relation.foreign_key.is_none() {
-                errors.push(TypeCheckError::MissingForeignKey {
-                    entity: entity.name.clone(),
-                    relation: relation.name.clone(),
-                });
+            if let Err(err) = check_relation(schema, entity, relation) {
+                errors.push(err);
             }
         }
     }
-
     errors
 }
 
-/// Detects circular dependencies between entities using DFS
+fn check_relation(
+    schema: &Schema,
+    entity: &Entity,
+    relation: &Relation,
+) -> Result<(), TypeCheckError> {
+    let target = schema.get_entity(&relation.target_entity).ok_or_else(|| {
+        TypeCheckError::UnknownRelationTarget {
+            entity: entity.name.clone(),
+            relation: relation.name.clone(),
+            target: relation.target_entity.clone(),
+        }
+    })?;
+    let (parent, child) = match relation.kind {
+        RelationKind::HasMany => (entity, target),
+        RelationKind::BelongsTo => (target, entity),
+        _ => return Ok(()),
+    };
+    let many = relation.kind == RelationKind::HasMany;
+    let invalid = |reason: String| {
+        if many {
+            TypeCheckError::InvalidDeclaration {
+                path: format!("{}.{}", entity.name, relation.name),
+                reason,
+            }
+        } else {
+            TypeCheckError::InvalidBelongsTo {
+                entity: entity.name.clone(),
+                relation: relation.name.clone(),
+                reason,
+            }
+        }
+    };
+    let key = schema
+        .relation_key(entity, relation)
+        .map_err(|error| match error {
+            BelongsToKeyError::Missing if many => TypeCheckError::MissingForeignKey {
+                entity: entity.name.clone(),
+                relation: relation.name.clone(),
+            },
+            BelongsToKeyError::Missing => invalid(format!(
+                "no foreign key found; use 'via' or a field named '{}_id'",
+                relation.name
+            )),
+            BelongsToKeyError::Ambiguous(candidates) => invalid(format!(
+                "foreign key is ambiguous ({}); specify 'via'",
+                candidates.join(", ")
+            )),
+        })?;
+    let referenced = relation.referenced_fields(parent);
+    if key.len() != referenced.len() {
+        return Err(invalid(format!(
+            "{} key fields but {} referenced fields on '{}'",
+            key.len(),
+            referenced.len(),
+            parent.name
+        )));
+    }
+    if key.iter().collect::<BTreeSet<_>>().len() != key.len() {
+        return Err(invalid(format!(
+            "duplicate foreign key field in '{}.({})'",
+            child.name,
+            key.join(", ")
+        )));
+    }
+    let actions = [relation.options.on_delete, relation.options.on_update];
+    for (local, remote) in key.iter().zip(&referenced) {
+        let field = child.fields.get(local).ok_or_else(|| {
+            if many {
+                TypeCheckError::InvalidForeignKey {
+                    entity: entity.name.clone(),
+                    relation: relation.name.clone(),
+                    target: target.name.clone(),
+                    foreign_key: local.clone(),
+                }
+            } else {
+                invalid(format!("'{}' has no field '{}'", child.name, local))
+            }
+        })?;
+        let owner = parent.fields.get(remote).ok_or_else(|| {
+            invalid(format!(
+                "unknown referenced field '{}.{}'",
+                parent.name, remote
+            ))
+        })?;
+        if field.field_type != owner.field_type {
+            if many {
+                return Err(TypeCheckError::ForeignKeyTypeMismatch {
+                    entity: entity.name.clone(),
+                    relation: relation.name.clone(),
+                    target: target.name.clone(),
+                    foreign_key: local.clone(),
+                    fk_type: format!("{:?}", field.field_type),
+                    pk: remote.clone(),
+                    pk_type: format!("{:?}", owner.field_type),
+                });
+            }
+            return Err(invalid(format!(
+                "foreign key '{}.{}' has type {:?}, but '{}.{}' has type {:?}",
+                child.name, local, field.field_type, parent.name, remote, owner.field_type
+            )));
+        }
+        if !field.nullable && actions.contains(&Some(Action::SetNull)) {
+            return Err(invalid(format!(
+                "SET NULL requires nullable field '{}.{}'",
+                child.name, local
+            )));
+        }
+        if !field.nullable && field.default.is_none() && actions.contains(&Some(Action::SetDefault))
+        {
+            return Err(invalid(format!(
+                "SET DEFAULT requires a default for non-nullable field '{}.{}'",
+                child.name, local
+            )));
+        }
+    }
+    let unique = parent.storage.unique.contains(&referenced)
+        || matches!(referenced.as_slice(),[name] if parent.fields.get(name).is_some_and(|f|f.unique));
+    if !unique && referenced != parent.primary_fields() {
+        return Err(invalid(format!(
+            "'{}.({})' must be a primary or unique key",
+            parent.name,
+            referenced.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// Preserve the previous check only for legacy, non-DSL relation kinds.
 pub fn check_circular_dependencies(schema: &Schema) -> Vec<TypeCheckError> {
     let mut errors = Vec::new();
     let mut visited: Vec<String> = Vec::new();
@@ -145,8 +169,10 @@ fn dfs(
 
     if let Some(entity) = schema.get_entity(current) {
         for relation in entity.sorted_relations() {
-            // BelongsTo is just the inverse side of a relation, skip it
-            if relation.kind == RelationKind::BelongsTo {
+            if matches!(
+                relation.kind,
+                RelationKind::HasMany | RelationKind::BelongsTo
+            ) {
                 continue;
             }
 

@@ -160,7 +160,7 @@ pub fn table_to_entity(table_name: &str) -> String {
 }
 
 /// Convert PascalCase to snake_case (step 1 of the rule).
-fn pascal_to_snake(name: &str) -> String {
+pub(crate) fn pascal_to_snake(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
     let mut result = String::with_capacity(name.len() + 4);
 

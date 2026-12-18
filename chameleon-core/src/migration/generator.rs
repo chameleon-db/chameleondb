@@ -1,7 +1,7 @@
 use super::type_map::{to_postgres_default, to_postgres_type};
 use crate::ast::{Entity, Schema};
+use crate::canonical::CanonicalSchema;
 use crate::canonical::Table;
-use crate::canonical::{canonicalize, CanonicalSchema};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Create-only migration output
@@ -22,10 +22,29 @@ pub struct Migration {
 pub fn generate_migration(schema: &Schema) -> Result<Migration, MigrationError> {
     // Foreign keys are read from the canonical model, so the migration and
     // the schema digest derive them in one place.
-    let canonical =
-        canonicalize(schema).map_err(|e| MigrationError::InvalidSchema(e.to_string()))?;
+    let canonical = crate::typechecker::checked_model(schema).map_err(|errors| {
+        MigrationError::InvalidSchema(
+            errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        )
+    })?;
 
     let order = resolve_creation_order(&canonical)?;
+    // Until S3, never pass explicit storage names through the legacy renderer.
+    for entity in &schema.entities {
+        if entity.storage.table.is_some()
+            || !entity.storage.columns.is_empty()
+            || schema.naming == crate::ast::Naming::Exact
+        {
+            return Err(MigrationError::NotYetSupported {
+                construct: "schema-aware naming",
+                path: entity.name.clone(),
+            });
+        }
+    }
     let names: BTreeMap<_, _> = canonical
         .logical
         .entities
@@ -143,7 +162,7 @@ fn check_ddl(table: &Table) -> Result<(), MigrationError> {
         if NEEDS_QUOTES
             .split_whitespace()
             .any(|keyword| keyword == name)
-            || !name.is_ascii()
+            || crate::sql::naming::quote_ident(name).is_none()
             || name.to_ascii_lowercase() != *name
         {
             return Err(MigrationError::NotYetSupported {
