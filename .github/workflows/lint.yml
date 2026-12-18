@@ -30,7 +30,7 @@ jobs:
 
       - name: Clippy (default-deny lints are errors)
         working-directory: chameleon-core
-        run: cargo clippy --all-targets
+        run: cargo clippy --locked --all-targets
 
   rust-format:
     name: Rust format (non-blocking)
@@ -62,7 +62,7 @@ jobs:
       - name: Build Rust shared library (go vet needs the cgo header and library)
         working-directory: chameleon-core
         run: |
-          cargo build
+          cargo build --locked
           mkdir -p ../chameleon/lib
           cp target/debug/libchameleon.so ../chameleon/lib/
 

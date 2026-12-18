@@ -63,7 +63,7 @@ jobs:
 
       - name: Run Rust tests
         working-directory: chameleon-core
-        run: cargo test
+        run: cargo test --locked
 
   coverage-go-unit:
     name: Go Unit Tests Coverage
@@ -79,7 +79,7 @@ jobs:
       - name: Build Rust shared library for Go tests
         working-directory: chameleon-core
         run: |
-          cargo build
+          cargo build --locked
           mkdir -p ../chameleon/lib
           cp target/debug/libchameleon.so ../chameleon/lib/
 
@@ -159,7 +159,7 @@ jobs:
       - name: Build Rust shared library for Go tests
         working-directory: chameleon-core
         run: |
-          cargo build
+          cargo build --locked
           mkdir -p ../chameleon/lib
           cp target/debug/libchameleon.so ../chameleon/lib/
 
