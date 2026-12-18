@@ -106,18 +106,20 @@ The exit code is the same with and without `--json`.
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
-`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm1:sha256:<64 hex>`; `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names and `schema_version` are unchanged (the questions they answer are the same). For the byte comparison these fields made before, `verify` has `schema_file.content_matches_current`.
+`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm2:sha256:<64 hex>` on the v1.5 development branch; `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names and `schema_version` are unchanged (the questions they answer are the same). For the byte comparison these fields made before, `verify` has `schema_file.content_matches_current`.
 
 ## Schema identity
 
 Each vault version records two values ([ADR-0005](adr/0005-canonical-schema-digest.md)):
 
-- **Schema digest** (`schema_digest`): the canonical digest of the schema, computed by the Rust core. Schemas that differ only in comments, formatting, declaration order or line endings share it; any change of meaning (a column, a type, a default, a key, an entity or relation name) changes it. It decides whether the project schema is a new version. People see its first 12 hex digits without the `chm1:sha256:` prefix (`Digest: 3fa9c2e01b7d`); `--json` has the full string.
+- **Schema digest** (`schema_digest`): the canonical digest of the schema, computed by the Rust core. Schemas that differ only in comments, formatting, declaration order or line endings share it; any change of meaning (a column, a type, a default, a key, an entity or relation name) changes it. It decides whether the project schema is a new version. People see its first 12 hex digits without the format and algorithm prefix (`Digest: 3fa9c2e01b7d`); `--json` has the full string.
 - **Content hash** (`hash`): the SHA-256 of the stored snapshot's bytes. `verify` checks every snapshot against it to report a snapshot changed after registration.
 
 A digest identifies content. It is not a signature: whoever can rewrite a schema and the vault files can also recompute both values.
 
 Renaming a relation (`posts` → `articles`) changes the digest and creates a new version, although the database does not change, because code that uses the relation by name must change too.
+
+**Vaults with chm1 digests.** On the v1.5 development branch, `verify` identifies older entries and includes `older_format: true` alongside their recorded digest in JSON. Comparisons use a digest computed in memory from the verified snapshot. On the first eligible `migrate --apply`, the vault records the new digest or the reason it could not compute one. The previous digest goes into the integrity log. Snapshot bytes and content hashes stay unchanged.
 
 **Vaults written before v1.4.0** have no digests. `migrate --apply` records them, once, before it compares the schema: for each version whose snapshot passes its content hash it adds `schema_digest`, or `schema_digest_error` with the reason when the snapshot no longer parses with this version (for example a string default with an escape that is now rejected); `hash` is kept. Each recorded value is written to `.chameleon/vault/integrity.log` as a `[DIGEST]` line with the version's hash. A version whose snapshot fails its content hash is not touched (and `migrate` stops at the integrity check anyway). Previews (`migrate`, `--check`, `--dry-run`), `status` and `verify` compute missing digests in memory and write nothing. When either side of a comparison has no digest, it falls back to the content hash.
 
