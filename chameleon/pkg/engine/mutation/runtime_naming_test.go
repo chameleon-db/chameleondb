@@ -1,9 +1,10 @@
 package mutation
 
 import (
+	"testing"
+
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 func TestRuntimeNamingDirectMutations(t *testing.T) {
@@ -40,5 +41,9 @@ func TestRuntimeNamingDirectMutations(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, stmt.SQL, `"Inventory"`)
 		require.Contains(t, stmt.SQL, `"SKU"`)
+		_, err = GenerateMutationSQL("delete", "Product", nil, map[string]any{"tenant": 1}, schema)
+		require.ErrorContains(t, err, "tenant, code")
+		_, err = GenerateMutationSQL("update", "Product", map[string]any{"code": 3}, key, schema)
+		require.ErrorContains(t, err, "primary key")
 	}
 }

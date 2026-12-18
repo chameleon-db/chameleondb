@@ -76,23 +76,23 @@ func (ex *Executor) Execute(ctx context.Context, qb *QueryBuilder, generated *Ge
 			parents = relations[parent]
 		}
 		start := time.Now()
-		sql, args, err := batch.bind(parents)
+		plans, err := batch.bind(parents, maxBindParams)
 		if err != nil {
 			return nil, fmt.Errorf("include %s: %w", path, err)
 		}
 		var rows []Row
-		if len(args) > 0 {
-			debugCtx.LogEagerSQL(path, sql, nil)
-			rows, err = ex.executeQuery(ctx, sql, args...)
+		for _, plan := range plans {
+			debugCtx.LogEagerSQL(path, plan.sql, nil)
+			part, err := ex.executeQuery(ctx, plan.sql, plan.args...)
 			if err != nil {
 				return nil, fmt.Errorf("eager query '%s' failed: %w", path, err)
 			}
-			for j, row := range rows {
-				rows[j] = meta.LogicalRow(row)
+			for _, row := range part {
+				rows = append(rows, meta.LogicalRow(row))
 			}
-			rows = identityMap.Deduplicate(batch.Target, rows)
-			debugCtx.LogEagerTrace(path, time.Since(start), len(rows))
 		}
+		rows = identityMap.Deduplicate(batch.Target, rows)
+		debugCtx.LogEagerTrace(path, time.Since(start), len(rows))
 		relations[path] = rows
 		if leaf := relationLeafName(path); leaf != path {
 			if _, exists := relations[leaf]; !exists {
@@ -117,22 +117,38 @@ func (ex *Executor) Execute(ctx context.Context, qb *QueryBuilder, generated *Ge
 	}, nil
 }
 
+// PostgreSQL extended query protocol uses a 16-bit parameter count.
+const maxBindParams = 65535
+
+type boundBatch struct {
+	sql  string
+	args []any
+}
+
 // bind builds an IN list of complete relation tuples. Values are separate
 // pgx arguments. NULL foreign keys do not participate in equality joins.
-func (batch EagerBatch) bind(rows []Row) (string, []any, error) {
-	if len(batch.Fields) == 0 || batch.Prefix == "" {
-		return "", nil, fmt.Errorf("invalid batch plan")
+func (batch EagerBatch) bind(rows []Row, limit int) ([]boundBatch, error) {
+	if len(batch.Fields) == 0 || len(batch.Fields) > limit || batch.Prefix == "" {
+		return nil, fmt.Errorf("invalid batch plan")
 	}
 	var sql strings.Builder
 	sql.WriteString(batch.Prefix)
 	var args []any
+	var plans []boundBatch
+	flush := func() {
+		sql.WriteByte(')')
+		plans = append(plans, boundBatch{sql.String(), args})
+		sql.Reset()
+		sql.WriteString(batch.Prefix)
+		args = nil
+	}
 	seen := map[string]bool{}
 	for _, row := range rows {
 		tuple := KeyTuple{Fields: batch.Fields}
 		for _, field := range batch.Fields {
 			value, ok := row[field]
 			if !ok {
-				return "", nil, fmt.Errorf("missing relation field %s", field)
+				return nil, fmt.Errorf("missing relation field %s", field)
 			}
 			if value == nil {
 				break
@@ -148,6 +164,9 @@ func (batch EagerBatch) bind(rows []Row) (string, []any, error) {
 			}
 			seen[key] = true
 		}
+		if len(args)+len(tuple.Values) > limit {
+			flush()
+		}
 		if len(args) > 0 {
 			sql.WriteByte(',')
 		}
@@ -162,11 +181,10 @@ func (batch EagerBatch) bind(rows []Row) (string, []any, error) {
 		}
 		sql.WriteByte(')')
 	}
-	if len(args) == 0 {
-		return "", nil, nil
+	if len(args) > 0 {
+		flush()
 	}
-	sql.WriteByte(')')
-	return sql.String(), args, nil
+	return plans, nil
 }
 
 func (g *GeneratedSQL) executionSQL() string {

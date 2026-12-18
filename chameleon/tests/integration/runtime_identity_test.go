@@ -102,3 +102,26 @@ func TestRuntimeKeyless(t *testing.T) {
 	_, err = e.Delete("Log", 1).Execute(ctx)
 	require.ErrorContains(t, err, "no primary key")
 }
+
+func TestRuntimeSingleMappedUUID(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(`@table("Catalog") entity Product { code:uuid primary @column("SKU"), title:string @column("Display"), }`)
+	applyDDL(t, p)
+	e, err := engine.NewEngineAt(p.dir)
+	require.NoError(t, err)
+	defer e.Close()
+	ctx := t.Context()
+	require.NoError(t, e.Connect(ctx, testConfig()))
+	code := "12345678-1234-4321-8765-123456789012"
+	inserted, err := e.Insert("Product").Set("code", code).Set("title", "initial").Execute(ctx)
+	require.NoError(t, err)
+	updated, err := e.Update("Product", code).Set("title", "changed").Execute(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, updated.Affected)
+	row, err := e.Get(ctx, "Product", inserted.ID)
+	require.NoError(t, err)
+	require.Equal(t, "changed", row["title"])
+	deleted, err := e.Delete("Product", code).Execute(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, deleted.Affected)
+}

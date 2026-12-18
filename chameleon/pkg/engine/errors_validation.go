@@ -276,7 +276,7 @@ type NotFoundError struct {
 func (e *NotFoundError) Error() string {
 	return fmt.Sprintf(
 		"NotFoundError: %s with key %v not found\n"+
-			"  The record you're trying to update/delete doesn't exist",
+			"  No row matches the supplied key",
 		e.Entity, e.ID,
 	)
 }

@@ -1,8 +1,9 @@
 package engine
 
 import (
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestPrimaryTuple(t *testing.T) {
@@ -37,16 +38,20 @@ func TestPrimaryTuple(t *testing.T) {
 func TestBindRelationTuples(t *testing.T) {
 	batch := EagerBatch{Fields: []string{"tenant", "code"}, Prefix: `SELECT * FROM "children" WHERE ("owner","slug") IN (`}
 	rows := []Row{{"tenant": 1, "code": "left:right"}, {"tenant": 2, "code": "other"}, {"tenant": 1, "code": "left:right"}, {"tenant": nil, "code": "none"}}
-	sql, args, err := batch.bind(rows)
+	plans, err := batch.bind(rows, maxBindParams)
 	require.NoError(t, err)
-	require.Equal(t, batch.Prefix+"($1,$2),($3,$4))", sql)
-	require.Equal(t, []any{1, "left:right", 2, "other"}, args)
-	_, _, err = batch.bind([]Row{{"tenant": 1}})
+	require.Equal(t, batch.Prefix+"($1,$2),($3,$4))", plans[0].sql)
+	require.Equal(t, []any{1, "left:right", 2, "other"}, plans[0].args)
+	plans, err = batch.bind(rows, 3)
+	require.NoError(t, err)
+	require.Len(t, plans, 2)
+	require.Equal(t, plans[0].sql, plans[1].sql)
+	require.Equal(t, []any{2, "other"}, plans[1].args)
+	_, err = batch.bind([]Row{{"tenant": 1}}, maxBindParams)
 	require.ErrorContains(t, err, "missing relation field")
-	sql, args, err = batch.bind(nil)
+	plans, err = batch.bind(nil, maxBindParams)
 	require.NoError(t, err)
-	require.Empty(t, sql)
-	require.Empty(t, args)
+	require.Empty(t, plans)
 }
 
 func TestIdentityFiltersBeforeConnection(t *testing.T) {
