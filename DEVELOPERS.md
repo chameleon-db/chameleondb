@@ -135,7 +135,14 @@ Before opening a pull request, run:
 ```bash
 make sanity        # offline, no Docker, about a minute the first time
 make sanity-full   # also integration tests (Docker) and dependency audits
+make coverage-go   # Go unit and integration coverage profiles (Docker)
 ```
+
+`make coverage-go` is optional. It writes `chameleon/coverage-go-unit.out` and
+`chameleon/coverage-go-integration.out` using the same test targets as CI.
+Both use `-coverpkg=./...` so calls into other Go packages in the module count
+toward coverage. Separately launched CLI binaries are outside these profiles.
+Codecov combines the Go and Rust reports to measure coverage of the PR diff.
 
 `make sanity` runs the ADR-0019 literal check (`make check-runtime-identity`), `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `gofmt`, `go vet` and the Go unit tests. It runs every step and lists the failures at the end; `SANITY_VERBOSE=1` streams the output of each step. `make sanity-full` adds `make test-integration` (needs Docker) and the audits (`cargo audit` if installed, and `govulncheck`, which needs network access). The list lives in `scripts/sanity.sh`; keep it in step with `.github/workflows/lint.yml` and `coverage.yml`.
 

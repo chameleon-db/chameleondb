@@ -12,6 +12,10 @@ help: ## Show this help
 build: ## Build the Rust core and the CLI (chameleon/bin/chameleon)
 	$(MAKE) -C chameleon build
 
+.PHONY: coverage-go
+coverage-go: ## Generate Go unit and integration profiles as in CI (PostgreSQL 16)
+	$(MAKE) -C chameleon coverage-go
+
 test: test-core test-go ## Unit tests: Rust core and Go runtime
 
 test-core: ## Rust core tests (cargo test)
