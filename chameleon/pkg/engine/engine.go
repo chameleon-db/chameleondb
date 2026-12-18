@@ -115,6 +115,7 @@ func (e *Engine) loadSchemaFromString(input string) (*Schema, error) {
 	if err := json.Unmarshal([]byte(schemaJSON), &schema); err != nil {
 		return nil, fmt.Errorf("failed to deserialize schema: %w", err)
 	}
+	schema.runtime, schema.runtimeErr = schema.runtimeEntities()
 	e.schema = &schema
 	return &schema, nil
 }

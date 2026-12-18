@@ -9,8 +9,10 @@ import (
 
 // Schema represents the complete database schema
 type Schema struct {
-	Naming   string    `json:"naming,omitempty"`
-	Entities []*Entity `json:"entities"`
+	runtimeErr error
+	runtime    map[string]*RuntimeEntity
+	Naming     string    `json:"naming,omitempty"`
+	Entities   []*Entity `json:"entities"`
 }
 
 // CheckRuntimeNaming blocks legacy SQL paths until S4. Check the whole

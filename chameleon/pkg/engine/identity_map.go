@@ -1,8 +1,7 @@
 package engine
 
-import "fmt"
-
 type IdentityMap struct {
+	schema  *Schema
 	objects map[string]map[string]Row
 }
 
@@ -22,10 +21,21 @@ func (im *IdentityMap) Deduplicate(entity string, rows []Row) []Row {
 		im.objects[entity] = make(map[string]Row)
 	}
 
+	fields := im.primaryKey(entity)
+	if len(fields) == 0 {
+		return rows
+	}
 	result := make([]Row, 0, len(rows))
 
 	for _, row := range rows {
-		id := im.extractID(row)
+		tuple := KeyTuple{Fields: fields}
+		for _, field := range fields {
+			if row[field] == nil {
+				break
+			}
+			tuple.Values = append(tuple.Values, row[field])
+		}
+		id := tuple.String()
 		if id == "" {
 			result = append(result, row)
 			continue
@@ -42,24 +52,15 @@ func (im *IdentityMap) Deduplicate(entity string, rows []Row) []Row {
 	return result
 }
 
-// extractID returns the row identifier from the "id" field.
-func (im *IdentityMap) extractID(row Row) string {
-	id, ok := row["id"]
-	if !ok {
-		return ""
+// primaryKey keeps the legacy constructor usable for callers without a schema.
+// The executor always supplies its schema, including for keyless tables.
+func (im *IdentityMap) primaryKey(entity string) []string {
+	if im.schema == nil {
+		return []string{"id"}
 	}
-
-	// Convert to a stable string key.
-	switch v := id.(type) {
-	case string:
-		return v
-	case []byte:
-		return string(v)
-	case [16]byte:
-		return uuidToString(v)
-	case int, int32, int64:
-		return fmt.Sprintf("%d", v)
-	default:
-		return fmt.Sprintf("%v", v)
+	meta, err := im.schema.RuntimeEntity(entity)
+	if err != nil {
+		return nil
 	}
+	return meta.keys
 }
