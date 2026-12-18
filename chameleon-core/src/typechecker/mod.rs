@@ -200,6 +200,7 @@ mod tests {
                     kind,
                     target_entity: target.to_string(),
                     foreign_key: fk.map(|s| s.to_string()),
+                    options: Default::default(),
                     through: None,
                 });
             }

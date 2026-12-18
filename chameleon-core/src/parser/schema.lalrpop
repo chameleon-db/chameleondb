@@ -1,6 +1,6 @@
 use crate::ast::{
     BackendAnnotation, DefaultValue, Entity, EntityItem, Field, FieldModifier, FieldType,
-    Relation, RelationKind, Schema,
+    Relation, RelationKind, Schema, Naming, Action, RelationOptions,
 };
 
 use lalrpop_util::ParseError;
@@ -19,64 +19,89 @@ match {
     _
 }
 
-// Punto de entrada
 pub Schema: Schema = {
-    <entities:Entity*> => {
-        let mut schema = Schema::new();
-        for entity in entities {
-            schema.add_entity(entity);
-        }
-        schema
-    }
+    <n:Naming?> <entities:Entity*> => Schema { entities, naming:n.unwrap_or_default() }
 };
 
-// Entity definition
+Naming: Naming = {
+    "naming" "plural" ";" => Naming::Plural,
+    "naming" "exact" ";" => Naming::Exact,
+};
+
+Table: String = "@table" "(" <StringLit> ")";
 Entity: Entity = {
-    "entity" <name:Ident> "{" <items:EntityItem*> "}" => {
+    <start:@L> <table:Table?> "entity" <name:Ident> "{" <items:LocatedItem*> "}" =>? {
         let mut entity = Entity::new(name);
-        for item in items {
-            match item {
-                EntityItem::Field(f) => entity.add_field(f),
-                EntityItem::Relation(r) => entity.add_relation(r),
+        entity.storage.table = table;
+        entity.offsets.insert(String::new(),start);
+        for (location,item) in items {
+            let key = match item {
+                EntityItem::Field(f,column) => {
+                    let key=f.name.clone();
+                    if let Some(column)=column {entity.storage.columns.insert(key.clone(),column);}
+                    entity.add_field(f);
+                    key
+                }
+                EntityItem::Relation(r) => {
+                    let key=r.name.clone();
+                    entity.add_relation(r);
+                    key
+                }
+                EntityItem::Primary(fields) => {
+                    entity.storage.primary=fields;
+                    "#primary".into()
+                }
+                EntityItem::Unique(fields) => {
+                    entity.storage.unique.push(fields);
+                    format!("#unique{}",entity.storage.unique.len())
+                }
+            };
+            if entity.offsets.insert(key,location).is_some() {
+                return Err(ParseError::User {error:GrammarError{message:"Duplicate field, relation or primary declaration",location}});
             }
         }
-        entity
+        Ok(entity)
     }
 };
 
-// EntityItem como tipo Rust
+LocatedItem: (usize,EntityItem) = <l:@L> <item:EntityItem> => (l,item);
 EntityItem: EntityItem = {
-    <f:Field> => EntityItem::Field(f),
+    <Field>,
     <r:Relation> => EntityItem::Relation(r),
+    "primary" <key:Composite> ";" => EntityItem::Primary(key),
+    "unique" <key:Composite> ";" => EntityItem::Unique(key),
 };
 
-// Field definition
-Field: Field = {
-    <name:Name> ":" <ft:FieldType> <mods:FieldModifier*> <backend:BackendAnnotation?> "," => {
-        let mut field = Field {
-            name,
-            field_type: ft,
-            nullable: false,
-            unique: false,
-            primary_key: false,
-            default: None,
-            backend: backend,
-        };
-        
-        for modifier in mods {
+Names: Vec<String> = "(" <head:Name> <tail:("," <Name>)*> ")" => {
+    let mut names=vec![head]; names.extend(tail); names
+};
+Composite: Vec<String> = <l:@L> <names:Names> =>? {
+    if names.len()<2 {Err(ParseError::User{error:GrammarError{message:"Expected at least two fields in composite key",location:l}})}
+    else {Ok(names)}
+};
+
+Field: EntityItem = {
+    <name:Name> ":" <ft:FieldType> <mods:LocatedModifier*> <backend:BackendAnnotation?> "," =>? {
+        let mut field = Field {name, field_type:ft, nullable:false, unique:false, primary_key:false, default:None, backend};
+        let mut column=None;
+        for (location,modifier) in mods {
             match modifier {
                 FieldModifier::Primary => field.primary_key = true,
                 FieldModifier::Unique => field.unique = true,
                 FieldModifier::Nullable => field.nullable = true,
                 FieldModifier::Default(v) => field.default = Some(v),
+                FieldModifier::Column(value) => if column.replace(value).is_some() {
+                    return Err(ParseError::User{error:GrammarError{message:"Expected only one @column",location}});
+                },
             }
         }
-        
-        field
+        Ok(EntityItem::Field(field,column))
     }
 };
+LocatedModifier: (usize,FieldModifier) = <l:@L> <m:FieldModifier> => (l,m);
 
 FieldModifier: FieldModifier = {
+    "@column" "(" <s:StringLit> ")" => FieldModifier::Column(s),
     "primary" => FieldModifier::Primary,
     "unique" => FieldModifier::Unique,
     "nullable" => FieldModifier::Nullable,
@@ -114,27 +139,35 @@ DefaultValue: DefaultValue = {
     "(" <s:StringLit> ")" => DefaultValue::StringLiteral(s),
 };
 
-// Relation definition
+Via: Vec<String> = "via" <Key>;
+Key: Vec<String> = { <Names>, <n:Name> => vec![n] };
+References: Vec<String> = "references" <Names>;
+Action: Action = {
+    "cascade" => Action::Cascade,
+    "restrict" => Action::Restrict,
+    "set" "null" => Action::SetNull,
+    "set" "default" => Action::SetDefault,
+    "no" "action" => Action::NoAction,
+};
+Event: bool = { "delete" => true, "update" => false };
+Clause: (usize,bool,Action) = <l:@L> "on" <delete:Event> <action:Action> => (l,delete,action);
+Target: (RelationKind,String,Vec<String>) = {
+    "[" <target:Ident> "]" <key:Via> => (RelationKind::HasMany,target,key),
+    <target:Ident> <key:Via?> => (RelationKind::BelongsTo,target,key.unwrap_or_default()),
+};
 Relation: Relation = {
-    <name:Name> ":" "[" <target:Ident> "]" "via" <fk:Name> "," => {
-        Relation {
-            name,
-            kind: RelationKind::HasMany,
-            target_entity: target,
-            foreign_key: Some(fk),
-            through: None,
+    <name:Name> ":" <target:Target> <refs:References?> <actions:Clause*> "," =>? {
+        let (kind,target_entity,mut key)=target;
+        let foreign_key=if key.len()==1 {key.pop()} else {None};
+        let mut options=RelationOptions{composite:key,references:refs.unwrap_or_default(),..Default::default()};
+        for (location,delete,action) in actions {
+            let slot=if delete {&mut options.on_delete} else {&mut options.on_update};
+            if slot.replace(action).is_some(){
+                return Err(ParseError::User{error:GrammarError{message:"Expected only one action per event",location}});
+            }
         }
-    },
-    
-    <name:Name> ":" <target:Ident> "," => {
-        Relation {
-            name,
-            kind: RelationKind::BelongsTo,
-            target_entity: target,
-            foreign_key: None,
-            through: None,
-        }
-    },
+        Ok(Relation{name,kind,target_entity,foreign_key,through:None,options})
+    }
 };
 
 // Backend Annotations
@@ -165,7 +198,22 @@ Name: String = {
 };
 
 // Tokens básicos
-Ident: String = r"[a-zA-Z_][a-zA-Z0-9_]*" => <>.to_string();
+Ident: String = {
+    r"[a-zA-Z_][a-zA-Z0-9_]*" => <>.to_string(),
+    "naming" => "naming".into(),
+    "plural" => "plural".into(),
+    "exact" => "exact".into(),
+    "references" => "references".into(),
+    "on" => "on".into(),
+    "delete" => "delete".into(),
+    "update" => "update".into(),
+    "cascade" => "cascade".into(),
+    "restrict" => "restrict".into(),
+    "set" => "set".into(),
+    "null" => "null".into(),
+    "no" => "no".into(),
+    "action" => "action".into(),
+};
 // Literals are checked, never wrapped or unwrapped: a value outside the
 // range of its type is a parse error with the position of the literal.
 Digits: &'input str = r"[0-9]+";

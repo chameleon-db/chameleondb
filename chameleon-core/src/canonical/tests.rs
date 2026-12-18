@@ -240,6 +240,7 @@ fn relation_kinds_without_grammar_are_listed_as_unsupported() {
         kind: RelationKind::HasOne,
         target_entity: "B".into(),
         foreign_key: None,
+        options: Default::default(),
         through: None,
     });
     a.add_relation(Relation {
@@ -247,6 +248,7 @@ fn relation_kinds_without_grammar_are_listed_as_unsupported() {
         kind: RelationKind::HasMany,
         target_entity: "B".into(),
         foreign_key: None,
+        options: Default::default(),
         through: Some("AB".into()),
     });
     a.add_relation(Relation {
@@ -254,6 +256,7 @@ fn relation_kinds_without_grammar_are_listed_as_unsupported() {
         kind: RelationKind::ManyToMany,
         target_entity: "B".into(),
         foreign_key: None,
+        options: Default::default(),
         through: None,
     });
     schema.add_entity(a);
@@ -297,6 +300,7 @@ fn missing_relation_columns_are_explicit_nulls_in_json() {
             kind,
             target_entity: "Parent".into(),
             foreign_key: None,
+            options: Default::default(),
             through: None,
         });
     }
@@ -452,6 +456,7 @@ fn unknown_relation_target_is_rejected_on_unchecked_ast() {
         kind: RelationKind::HasMany,
         target_entity: "Missing".into(),
         foreign_key: Some("a_id".into()),
+        options: Default::default(),
         through: None,
     });
     schema.add_entity(a);
@@ -470,6 +475,7 @@ fn has_many_on_entity_without_primary_key_is_rejected_on_unchecked_ast() {
         kind: RelationKind::HasMany,
         target_entity: "B".into(),
         foreign_key: Some("a_id".into()),
+        options: Default::default(),
         through: None,
     });
     schema.add_entity(a);

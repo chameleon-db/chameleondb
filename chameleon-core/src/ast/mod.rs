@@ -12,13 +12,47 @@ where
     map.iter().collect::<BTreeMap<_, _>>().serialize(serializer)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Cascade,
+    Restrict,
+    #[serde(rename = "set null")]
+    SetNull,
+    #[serde(rename = "set default")]
+    SetDefault,
+    #[serde(rename = "no action")]
+    NoAction,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Naming {
+    #[default]
+    Plural,
+    Exact,
+}
+
+impl Naming {
+    fn is_plural(&self) -> bool {
+        *self == Self::Plural
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Schema {
+    #[serde(default, skip_serializing_if = "Naming::is_plural")]
+    pub naming: Naming,
     pub entities: Vec<Entity>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
+    #[serde(default, skip_serializing_if = "StorageDeclaration::is_empty")]
+    pub storage: StorageDeclaration,
+    /// Byte offsets in the input, excluded from the wire representation.
+    #[serde(skip)]
+    pub offsets: BTreeMap<String, usize>,
     pub name: String,
     #[serde(serialize_with = "ordered_map")]
     pub fields: HashMap<String, Field>,
@@ -64,6 +98,8 @@ pub enum DefaultValue {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Relation {
+    #[serde(default, skip_serializing_if = "RelationOptions::is_empty")]
+    pub options: RelationOptions,
     pub name: String,
     pub kind: RelationKind,
     pub target_entity: String,
@@ -79,15 +115,49 @@ pub enum RelationKind {
     ManyToMany,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StorageDeclaration {
+    pub table: Option<String>,
+    pub columns: BTreeMap<String, String>,
+    pub primary: Vec<String>,
+    pub unique: Vec<Vec<String>>,
+}
+
+impl StorageDeclaration {
+    fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RelationOptions {
+    /// Single-column keys use the existing foreign_key member.
+    pub composite: Vec<String>,
+    pub references: Vec<String>,
+    pub on_delete: Option<Action>,
+    pub on_update: Option<Action>,
+}
+
+impl RelationOptions {
+    fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
 // Helper types para el parser LALRPOP
 #[derive(Debug)]
 pub enum EntityItem {
-    Field(Field),
+    Field(Field, Option<String>),
+    Primary(Vec<String>),
+    Unique(Vec<String>),
     Relation(Relation),
 }
 
 #[derive(Debug)]
 pub enum FieldModifier {
+    Column(String),
     Primary,
     Unique,
     Nullable,
@@ -121,6 +191,7 @@ impl Default for Schema {
 impl Schema {
     pub fn new() -> Self {
         Schema {
+            naming: Naming::Plural,
             entities: Vec::new(),
         }
     }
@@ -192,6 +263,8 @@ pub enum BelongsToKeyError {
 impl Entity {
     pub fn new(name: String) -> Self {
         Entity {
+            storage: StorageDeclaration::default(),
+            offsets: BTreeMap::new(),
             name,
             fields: HashMap::new(),
             relations: HashMap::new(),
