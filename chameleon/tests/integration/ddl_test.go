@@ -136,14 +136,29 @@ func runDDLInPSQL(t *testing.T, sql string) string {
 }
 
 func TestDDLPrintedScriptInPSQL(t *testing.T) {
-	p := newCLIProject(t)
-	p.writeSchema(ddlSchema(t, "cycle"))
-	sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
-	output := runDDLInPSQL(t, sql+"\n"+sql)
-	require.NotContains(t, output, "not altered")
-	var notices []string
-	c := ddlConnection(t, &notices)
-	require.Len(t, ddlKeys(t, c), 4)
+	for name, count := range map[string]int{"ordered": 6, "cycle": 4, "self": 2} {
+		t.Run(name, func(t *testing.T) {
+			p := newCLIProject(t)
+			p.writeSchema(ddlSchema(t, name))
+			sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
+			if name == "ordered" {
+				require.True(t, strings.HasPrefix(sql, "CREATE TABLE IF NOT EXISTS "))
+				require.NotContains(t, sql, "DO ")
+				require.NotContains(t, sql, "ALTER ")
+				require.Contains(t, sql, "FOREIGN KEY")
+			} else {
+				require.True(t, strings.HasPrefix(sql, "DO $"))
+				require.Contains(t, sql, "ALTER TABLE")
+			}
+			var notices []string
+			c := ddlConnection(t, &notices)
+			require.NotContains(t, runDDLInPSQL(t, sql), "not altered")
+			before := ddlKeys(t, c)
+			require.Len(t, before, count)
+			require.NotContains(t, runDDLInPSQL(t, sql), "not altered")
+			require.Equal(t, before, ddlKeys(t, c))
+		})
+	}
 }
 
 // Exercise the actions against real rows, including the rejected operation.

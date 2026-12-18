@@ -1,4 +1,4 @@
-//! One PostgreSQL statement owns both the existence snapshot and all DDL.
+//! Deferred constraints share a block with the existence snapshot and all DDL.
 use super::generator::{ident, reference, Result};
 use crate::canonical::ForeignKey;
 use sha2::{Digest, Sha256};
@@ -91,7 +91,7 @@ END IF;"
 
     pub(super) fn finish(self) -> String {
         let creates = self.creates.join("\n\n");
-        if self.declarations.is_empty() && self.creates.len() <= 1 {
+        if self.constraints.is_empty() {
             return creates;
         }
         // Resolve unqualified relations in the CREATE namespace even when

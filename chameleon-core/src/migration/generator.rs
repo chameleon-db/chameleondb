@@ -252,6 +252,7 @@ mod tests {
             let ddl = generate_migration(&parse_schema(source).unwrap())
                 .unwrap()
                 .sql;
+            assert!(ddl.starts_with("DO $"));
             assert!(ddl.contains("IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint"));
             assert!(ddl.rfind("CREATE TABLE").unwrap() < ddl.find("ALTER TABLE").unwrap());
             assert_eq!(ddl.matches("ALTER TABLE").count(), 1);
@@ -273,6 +274,17 @@ mod tests {
                     .collect::<Vec<_>>(),
                 ["Book", "Writer", "Article"]
             );
+            let creates = ddl
+                .statements
+                .iter()
+                .map(|(_, sql)| {
+                    assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS "));
+                    assert!(sql.ends_with(");"));
+                    sql.as_str()
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(ddl.sql, creates.join("\n\n"));
+            assert!(!ddl.sql.contains("DO ") && !ddl.sql.contains("ALTER "));
             assert!(ddl
                 .sql
                 .contains("FOREIGN KEY (\"writer_id\") REFERENCES \"writers\"(\"id\")"));
