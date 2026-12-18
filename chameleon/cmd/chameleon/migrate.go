@@ -614,13 +614,15 @@ func connectMigration(ctx context.Context, url string, report *migrateReport) (*
 	if err != nil {
 		return nil, err
 	}
-	cfg.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
-		if n.Code == "CH001" {
-			report.Differences = append(report.Differences, n.Message)
-			printWarning("%s", n.Message)
-		}
-	}
+	cfg.OnNotice = report.onNotice
 	return pgx.ConnectConfig(ctx, cfg)
+}
+
+func (report *migrateReport) onNotice(_ *pgconn.PgConn, n *pgconn.Notice) {
+	if n.Code == "CH001" {
+		report.Differences = append(report.Differences, n.Message)
+		printWarning("%s", n.Message)
+	}
 }
 
 // migrateReport includes the SQL plan when changes are detected.

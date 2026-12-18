@@ -135,3 +135,57 @@ func TestDDLPrintedScriptInPSQL(t *testing.T) {
 	c := ddlConnection(t, &notices)
 	require.Len(t, ddlKeys(t, c), 4)
 }
+
+// Exercise the actions against real rows, including the rejected operation.
+func TestDDLActionEffects(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(`naming exact;
+ entity Owner { code: int primary, }
+ entity Child {
+     id: int primary,
+     keeper: int nullable, required: Owner via keeper on delete restrict,
+     optional: int nullable, link: Owner via optional on delete set null,
+     dependent: int nullable, parent: Owner via dependent on delete cascade,
+     substitute: int default 0, fallback: Owner via substitute on delete set default,
+ }`)
+	applyDDL(t, p)
+	var notices []string
+	c := ddlConnection(t, &notices)
+	ctx := t.Context()
+	_, err := c.Exec(ctx, `INSERT INTO owner VALUES (0),(1),(2),(3),(4);
+ INSERT INTO child (id, keeper, optional, dependent, substitute)
+ VALUES (1,1,2,NULL,4), (2,NULL,NULL,3,0)`)
+	require.NoError(t, err)
+	_, err = c.Exec(ctx, "DELETE FROM owner WHERE code = $1", 1)
+	var pgErr *pgconn.PgError
+	require.ErrorAs(t, err, &pgErr)
+	require.Equal(t, "23503", pgErr.Code)
+	_, err = c.Exec(ctx, "DELETE FROM owner WHERE code IN (2,3,4)")
+	require.NoError(t, err)
+	var remaining []int64
+	rows, err := c.Query(ctx, "SELECT id FROM child WHERE keeper=1 AND optional IS NULL AND substitute=0")
+	require.NoError(t, err)
+	remaining, err = pgx.CollectRows(rows, pgx.RowTo[int64])
+	require.NoError(t, err)
+	require.Equal(t, []int64{1}, remaining)
+	var count int
+	require.NoError(t, c.QueryRow(ctx, "SELECT count(*) FROM child").Scan(&count))
+	require.Equal(t, 1, count)
+}
+
+func TestDDLFailureLeavesNoPartialCreation(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(ddlSchema(t, "cycle"))
+	var notices []string
+	c := ddlConnection(t, &notices)
+	ctx := t.Context()
+	// An existing target lacks the referenced key. The deferred ADD must fail.
+	_, err := c.Exec(ctx, "CREATE TABLE alpha (other bigint primary key)")
+	require.NoError(t, err)
+	before := ddlKeys(t, c)
+	sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
+	_, err = c.Exec(ctx, sql)
+	require.Error(t, err)
+	require.False(t, tableExists(t, "beta"))
+	require.Equal(t, before, ddlKeys(t, c))
+}
