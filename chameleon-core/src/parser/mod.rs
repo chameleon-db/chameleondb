@@ -800,6 +800,8 @@ mod relational_syntax {
             ("naming invalid;", "exact"),
             ("naming plural entity A {}", ";"),
             ("@table entity A {}", "("),
+            ("@table(bad) entity A {}", "quoted string"),
+            ("entity A { id: int @column(bad), }", "quoted string"),
             ("entity A { x: int @column, }", "("),
             ("entity A { primary (a); }", "two fields"),
             ("entity A { unique (a,b) }", ";"),

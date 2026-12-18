@@ -7,7 +7,7 @@ pub fn check_relations(schema: &Schema) -> Vec<TypeCheckError> {
     for entity in &schema.entities {
         for relation in entity.sorted_relations() {
             if let Err(err) = check_relation(schema, entity, relation) {
-                errors.push(err);
+                errors.push(*err);
             }
         }
     }
@@ -18,7 +18,7 @@ fn check_relation(
     schema: &Schema,
     entity: &Entity,
     relation: &Relation,
-) -> Result<(), TypeCheckError> {
+) -> Result<(), Box<TypeCheckError>> {
     let target = schema.get_entity(&relation.target_entity).ok_or_else(|| {
         TypeCheckError::UnknownRelationTarget {
             entity: entity.name.clone(),
@@ -69,14 +69,16 @@ fn check_relation(
             key.len(),
             referenced.len(),
             parent.name
-        )));
+        ))
+        .into());
     }
     if key.iter().collect::<BTreeSet<_>>().len() != key.len() {
         return Err(invalid(format!(
             "duplicate foreign key field in '{}.({})'",
             child.name,
             key.join(", ")
-        )));
+        ))
+        .into());
     }
     let actions = [relation.options.on_delete, relation.options.on_update];
     for (local, remote) in key.iter().zip(&referenced) {
@@ -108,25 +110,29 @@ fn check_relation(
                     fk_type: format!("{:?}", field.field_type),
                     pk: remote.clone(),
                     pk_type: format!("{:?}", owner.field_type),
-                });
+                }
+                .into());
             }
             return Err(invalid(format!(
                 "foreign key '{}.{}' has type {:?}, but '{}.{}' has type {:?}",
                 child.name, local, field.field_type, parent.name, remote, owner.field_type
-            )));
+            ))
+            .into());
         }
         if !field.nullable && actions.contains(&Some(Action::SetNull)) {
             return Err(invalid(format!(
                 "SET NULL requires nullable field '{}.{}'",
                 child.name, local
-            )));
+            ))
+            .into());
         }
         if !field.nullable && field.default.is_none() && actions.contains(&Some(Action::SetDefault))
         {
             return Err(invalid(format!(
                 "SET DEFAULT requires a default for non-nullable field '{}.{}'",
                 child.name, local
-            )));
+            ))
+            .into());
         }
     }
     let unique = parent.storage.unique.contains(&referenced)
@@ -136,7 +142,8 @@ fn check_relation(
             "'{}.({})' must be a primary or unique key",
             parent.name,
             referenced.join(", ")
-        )));
+        ))
+        .into());
     }
     Ok(())
 }

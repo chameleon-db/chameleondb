@@ -107,7 +107,12 @@ fn storage_names_preserve_case_and_key_order() {
 fn names_use_utf8_bytes_and_collisions_report_both_paths() {
     let source = |name: &str| format!(r#"@table("{name}") entity E {{ id: int primary, }}"#);
     checked(&source(&format!("{}x", "é".repeat(31))));
-    for name in ["".to_string(), "é".repeat(32)] {
+    for name in [
+        "".to_string(),
+        "é".repeat(32),
+        "a\\\"b".into(),
+        "a\0b".into(),
+    ] {
         rejected(&source(&name), &["E"]);
     }
     rejected(

@@ -256,8 +256,8 @@ fn build_table(
     }
 
     if primary_key.len() > 1 {
-        // The DSL has no syntax for a composite key and the AST keeps no
-        // declaration order, so the key order would be invented.
+        // An unchecked AST with multiple field-level primary flags has
+        // no key order. Only an entity-level declaration specifies it.
         unsupported.push(Unsupported {
             construct: "composite_primary_key".to_string(),
             detail: primary_key.iter().cloned().collect::<Vec<_>>().join(","),

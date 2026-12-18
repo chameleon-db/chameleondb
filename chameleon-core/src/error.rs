@@ -180,10 +180,7 @@ impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, Gramma
                         expected.join(", ")
                     )
                 };
-                ChameleonError::ParseError(
-                    ParseErrorDetail::new(message, 1, location + 1)
-                        .with_suggestion("Check if you're missing a closing brace }".to_string()),
-                )
+                ChameleonError::ParseError(ParseErrorDetail::new(message, 1, location + 1))
             }
             ParseError::UnrecognizedToken { token, expected } => {
                 let expected = without_redundant_keywords(expected);
