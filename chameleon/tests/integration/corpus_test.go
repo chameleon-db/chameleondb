@@ -1,0 +1,179 @@
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/require"
+)
+
+const corpusDir = "../../../chameleon-core/tests/data/corpus"
+
+// This is the catalog projection only. Logical names cannot be read from PostgreSQL.
+type corpusDocument struct {
+	Format  string
+	Storage struct {
+		Tables []struct {
+			Name    string
+			Columns []struct {
+				Name, Type string
+				Nullable   *bool
+				Default    json.RawMessage
+			}
+			PrimaryKey  []string `json:"primary_key"`
+			Unique      [][]string
+			ForeignKeys []struct {
+				Columns           []string
+				OnDelete          json.RawMessage `json:"on_delete"`
+				OnUpdate          json.RawMessage `json:"on_update"`
+				ReferencedColumns []string        `json:"referenced_columns"`
+				ReferencedTable   string          `json:"referenced_table"`
+			} `json:"foreign_keys"`
+		}
+	}
+	Unsupported []struct{ Construct, Detail, Path string }
+}
+
+func validateCorpus(data []byte) error {
+	var doc corpusDocument
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&doc); err != nil {
+		return err
+	}
+	if !json.Valid(data) || doc.Format != "chm2" || len(doc.Storage.Tables) == 0 || doc.Unsupported == nil {
+		return fmt.Errorf("expected a single chm2 catalog document with tables and unsupported")
+	}
+	tables := map[string]bool{}
+	last := ""
+	for _, table := range doc.Storage.Tables {
+		if table.Name <= last || len(table.Columns) == 0 || table.PrimaryKey == nil || table.Unique == nil || table.ForeignKeys == nil {
+			return fmt.Errorf("unordered or incomplete table %q", table.Name)
+		}
+		tables[table.Name] = true
+		last = table.Name
+		prev := ""
+		for _, col := range table.Columns {
+			if col.Name <= prev || col.Type == "" || col.Nullable == nil || col.Default == nil {
+				return fmt.Errorf("unordered or incomplete column %s.%s", table.Name, col.Name)
+			}
+			prev = col.Name
+		}
+		for i, key := range table.Unique {
+			if len(key) == 0 || i > 0 && slices.Compare(table.Unique[i-1], key) >= 0 {
+				return fmt.Errorf("invalid unique keys on %s", table.Name)
+			}
+		}
+		for i, fk := range table.ForeignKeys {
+			if len(fk.Columns) == 0 || len(fk.Columns) != len(fk.ReferencedColumns) || fk.ReferencedTable == "" ||
+				i > 0 && slices.Compare(table.ForeignKeys[i-1].Columns, fk.Columns) > 0 {
+				return fmt.Errorf("invalid foreign keys on %s", table.Name)
+			}
+			for _, action := range []json.RawMessage{fk.OnDelete, fk.OnUpdate} {
+				switch string(action) {
+				case "null", `"cascade"`, `"restrict"`, `"set null"`, `"set default"`:
+				default:
+					return fmt.Errorf("invalid observed action %q on %s", action, table.Name)
+				}
+			}
+		}
+	}
+	for i, u := range doc.Unsupported {
+		table, object, qualified := strings.Cut(u.Path, ".")
+		if !tables[table] || qualified && strings.TrimSpace(object) == "" || strings.TrimSpace(u.Detail) == "" {
+			return fmt.Errorf("invalid unsupported item at %q", u.Path)
+		}
+		switch u.Construct {
+		case "check_constraint", "deferrable_foreign_key", "partial_index", "exclusion_constraint", "fk_match_full", "set_null_column_list":
+		default:
+			return fmt.Errorf("unknown construct %q", u.Construct)
+		}
+		if i > 0 {
+			prev := doc.Unsupported[i-1]
+			if prev.Path > u.Path || prev.Path == u.Path && prev.Construct >= u.Construct {
+				return fmt.Errorf("duplicate or unordered unsupported item at %s", u.Path)
+			}
+		}
+	}
+	return nil
+}
+
+func corpusFiles(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(corpusDir, "*.sql"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+	return files
+}
+
+func TestCorpusFixtures(t *testing.T) {
+	files := corpusFiles(t)
+	expected, err := filepath.Glob(filepath.Join(corpusDir, "*.expected.json"))
+	require.NoError(t, err)
+	require.Len(t, expected, len(files))
+	for _, file := range files {
+		data, err := os.ReadFile(strings.TrimSuffix(file, ".sql") + ".expected.json")
+		require.NoError(t, err)
+		require.NoError(t, validateCorpus(data), file)
+	}
+}
+
+func TestCorpusRejectsInvalidExpectations(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(corpusDir, "unsupported.expected.json"))
+	require.NoError(t, err)
+	for _, change := range [][2]string{
+		{"chm2", "chm1"}, {`"storage":`, `"logical": {}, "storage":`},
+		{`"name": "a"`, `"name": "z"`}, {"partial_index", "unknown"},
+		{"samples.active_x", "samples.zzz"}, {"Partial index", " "},
+	} {
+		changed := bytes.Replace(data, []byte(change[0]), []byte(change[1]), 1)
+		require.NotEqual(t, data, changed)
+		require.Error(t, validateCorpus(changed), change[0])
+	}
+}
+
+func TestCorpusLoad(t *testing.T) {
+	config := testConfig()
+	if os.Getenv("REQUIRE_CORPUS_DB") == "" {
+		if config.Password == "" {
+			t.Skip("run make corpus to start PostgreSQL")
+		}
+		skipIfNoDocker(t)
+	}
+	require.NoError(t, validateTestDatabase(config, false))
+	ctx := context.Background()
+	admin, err := pgx.Connect(ctx, config.ConnectionString())
+	require.NoError(t, err)
+	defer admin.Close(ctx)
+	for _, file := range corpusFiles(t) {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			sql, err := os.ReadFile(file)
+			require.NoError(t, err)
+			db := "corpus_" + rand.Text() + "_test"
+			ident := pgx.Identifier{db}.Sanitize()
+			_, err = admin.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE template0")
+			require.NoError(t, err)
+			defer func() {
+				if _, err := admin.Exec(ctx, "DROP DATABASE "+ident); err != nil {
+					t.Error(err)
+				}
+			}()
+			cfg := admin.Config().Copy()
+			cfg.Database = db
+			conn, err := pgx.ConnectConfig(ctx, cfg)
+			require.NoError(t, err)
+			defer conn.Close(ctx)
+			_, err = conn.Exec(ctx, string(sql))
+			require.NoError(t, err)
+		})
+	}
+}

@@ -1,7 +1,7 @@
 # The test recipe uses `set -o pipefail`, which dash (/bin/sh on Debian and Ubuntu) does not have.
 SHELL := /bin/bash
 
-.PHONY: build test vet fmt-check clean run-parse run-validate test-integration test-all docker-up docker-down wait-db db-up db-down check-external-db build-rust
+.PHONY: corpus build test vet fmt-check clean run-parse run-validate test-integration test-all docker-up docker-down wait-db db-up db-down check-external-db build-rust
 
 # Connection settings for the integration tests.
 # Precedence: make argument (TEST_DB_PORT=...) > environment (CHAMELEON_TEST_DB_PORT) > default.
@@ -80,6 +80,10 @@ test: build-rust
 	LD_LIBRARY_PATH="$(RUST_LIB_DIR_ABS)" \
 	go test -v $(UNIT_TEST_PACKAGES) -count=1)
 
+corpus: export REQUIRE_CORPUS_DB = 1
+corpus: integration_filter = -run ^TestCorpus
+corpus: test-integration
+
 test-integration:
 	@echo "Building Rust library..."
 	cd ../chameleon-core && cargo build --release
@@ -91,7 +95,7 @@ test-integration:
 	CGO_LDFLAGS="$(CGO_TEST_LDFLAGS)" \
 	CGO_CFLAGS="$(CGO_TEST_CFLAGS)" \
 	LD_LIBRARY_PATH="$(RUST_LIB_DIR_ABS)" \
-	go test -v ./tests/integration/... -timeout 180s -count=1 || \
+	go test -v ./tests/integration/... $(integration_filter) -timeout 180s -count=1 || \
 	($(MAKE) db-down && exit 1)
 
 	$(MAKE) db-down

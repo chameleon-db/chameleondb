@@ -1,0 +1,42 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "parent_id",
+            "nullable": true,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "parent_id"
+            ],
+            "on_delete": "set null",
+            "on_update": null,
+            "referenced_columns": [
+              "id"
+            ],
+            "referenced_table": "categories"
+          }
+        ],
+        "name": "categories",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}

@@ -1,0 +1,41 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "slug",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "tenant_id",
+            "nullable": false,
+            "type": "uuid"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "pages",
+        "primary_key": [
+          "id"
+        ],
+        "unique": [
+          [
+            "tenant_id",
+            "slug"
+          ]
+        ]
+      }
+    ]
+  },
+  "unsupported": []
+}

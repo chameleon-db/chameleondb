@@ -51,6 +51,8 @@ Verified in the code at the v1.4.1 base:
 7. **Introspection reads all of it:** composite `UNIQUE` as one key, composite `PRIMARY KEY`, foreign keys with several columns, their referenced columns and their actions. Anything outside the subset (deferrable constraints, `MATCH FULL`, partial indexes, exclusion constraints, check constraints) is reported under `unsupported`, never dropped silently.
 8. **Still create-only.** An existing table is not altered to add a missing constraint; a plan reports the difference (E3 turns it into a change).
 
+**Clarifications (2026-12-17).** Decision 3: absent actions are serialized as `null` and explicit ones as lowercase strings (`"no action"`, `"restrict"`, `"cascade"`, `"set null"`, `"set default"`). Declared digests distinguish absent from explicit `no action`; a comparison against a catalog treats them as equal, because the catalog records one code for both. Column-list forms of `SET NULL` and `SET DEFAULT` are unsupported. Decision 4: `logical.relations` carries ordered `source_columns` and `target_columns` (null when unresolved). Decisions 2 and 8: a deferred constraint is added only to a table created by the same run, decided at run time inside the migration's transaction; for a pre-existing table the difference is reported and nothing is altered.
+
 ## Consequences
 
 - **Breaking, once:** digests (`chm2`), SQL (new foreign keys), and the removal of the has-many cycle error. v1.5.0-alpha only.
