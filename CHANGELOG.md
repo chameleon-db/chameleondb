@@ -20,7 +20,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
   old one. It leaves the data in the old table. Review the dry run and manually
   rename affected tables before applying, for example
   `ALTER TABLE "quizs" RENAME TO "quizzes";`, or keep the old spelling
-  with `@table("quizs")`. The Go runtime guard for overrides remains until S4.
+  with `@table("quizs")`.
 - Deferred foreign keys are checked by constraint name on the owning table.
   An equivalent constraint with another name is reported as missing (PostgreSQL
   notice `CH001`). The existing table stays unchanged.
@@ -29,6 +29,12 @@ and this project adheres to Semantic Versioning (pre-1.0).
 - `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
 
 ### Changed
+- The v1.5 Go runtime and `playground-sql` now resolve `naming exact`,
+  `@table` and `@column` through the Rust core. Use logical field names in
+  filters, selections, keys and mutation inputs.
+- `Get`, `FilterKey`, `Update` and `Delete` accept a scalar for a single
+  primary field or an `engine.Key` for a composite identity. Incomplete
+  identity filters fail before execution. Includes match ordered column pairs.
 - Acyclic migrations emit standalone `CREATE TABLE IF NOT EXISTS` statements
   in dependency order with inline foreign keys. Only cycles and self-references
   require a PostgreSQL `DO` block. The block adds deferred constraints only
