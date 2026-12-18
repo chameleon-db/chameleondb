@@ -25,7 +25,7 @@
 //!      (`Category` -> `categories`; `Key` -> `keys`);
 //!    - a word ending in `s` is kept as it is (`News` -> `news`,
 //!      `Campus` -> `campus`);
-//!    - words ending in x, ch or sh take es,
+//!    - words ending in x, z, ch or sh take es,
 //!    - otherwise `s` is appended (`User` -> `users`).
 //!
 //! Column names retain their spelling unless explicitly mapped.
@@ -201,7 +201,7 @@ fn pluralize_word(word: &str) -> String {
     if word.ends_with('s') {
         return word.to_string();
     }
-    if ["x", "ch", "sh"]
+    if ["x", "z", "ch", "sh"]
         .iter()
         .any(|ending| word.ends_with(ending))
     {
@@ -232,7 +232,7 @@ fn singularize_word(word: &str) -> String {
             return format!("{}y", &word[..stem.len()]);
         }
     }
-    if ["xes", "ches", "shes"]
+    if ["xes", "zes", "ches", "shes"]
         .iter()
         .any(|ending| lower.ends_with(ending))
     {
@@ -280,6 +280,7 @@ mod tests {
     #[test]
     fn plural_suffixes_round_trip() {
         for (entity, table) in [
+            ("Topaz", "topazes"),
             ("Quiz", "quizzes"),
             ("Buzz", "buzzes"),
             ("Wish", "wishes"),
