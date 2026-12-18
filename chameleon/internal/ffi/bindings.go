@@ -19,6 +19,7 @@ void chameleon_free_string(char* s);
 const char* chameleon_version(void);
 extern int chameleon_generate_sql(const char* query_json, const char* schema_json, char** error_out);
 extern int chameleon_generate_migration(const char* schema_json, char** error_out);
+char* chameleon_runtime_schema(const char* input, char** error_out);
 char* chameleon_quote_ident(const char* input, char** error_out);
 char* chameleon_entity_to_table(const char* entity_name, char** error_out);
 char* chameleon_table_to_entity(const char* table_name, char** error_out);
@@ -203,6 +204,13 @@ func GenerateMigration(schemaJSON string) (string, error) {
 func EntityToTable(entityName string) (string, error) {
 	return stringCall(entityName, "name", func(in *C.char, errOut **C.char) *C.char {
 		return C.chameleon_entity_to_table(in, errOut)
+	})
+}
+
+// RuntimeSchema returns the storage names and primary keys resolved by Rust.
+func RuntimeSchema(schema string) (string, error) {
+	return stringCall(schema, "schema", func(in *C.char, errOut **C.char) *C.char {
+		return C.chameleon_runtime_schema(in, errOut)
 	})
 }
 

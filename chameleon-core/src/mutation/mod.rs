@@ -121,12 +121,9 @@ fn generate_update_sql(
         Ok(q) => q,
         Err(e) => return error_response(&e),
     };
-    for (field_name, _) in &quoted_fields {
-        if let Some(field) = entity.fields.get(field_name) {
-            if field.primary_key {
-                return error_response("Cannot update primary key");
-            }
-        }
+    let primary = entity.primary_fields();
+    if quoted_fields.iter().any(|(name, _)| primary.contains(name)) {
+        return error_response("Cannot update primary key");
     }
 
     let quoted_filters = match quoted_keys(entity, filters) {
