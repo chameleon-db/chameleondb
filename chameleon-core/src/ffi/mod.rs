@@ -170,12 +170,15 @@ pub unsafe extern "C" fn chameleon_validate_schema(
                 }
             } else {
                 for err in result.errors {
+                    let position = err
+                        .offset(&schema)
+                        .map(|offset| crate::parser::offset_to_position(c_str, offset));
                     validation_errors.push(ValidationErrorJson {
                         kind: "ValidationError".to_string(),
                         message: err.to_string(),
-                        line: None,
-                        column: None,
-                        snippet: None,
+                        line: position.map(|p| p.0),
+                        column: position.map(|p| p.1),
+                        snippet: position.map(|(l, c)| crate::parser::extract_snippet(c_str, l, c)),
                         suggestion: None,
                     });
                 }

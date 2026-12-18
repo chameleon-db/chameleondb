@@ -64,6 +64,7 @@ mod tests {
             kind: RelationKind::HasMany,
             target_entity: "Order".to_string(),
             foreign_key: Some("user_id".to_string()),
+            options: Default::default(),
             through: None,
         });
         schema.add_entity(user);
@@ -111,6 +112,7 @@ mod tests {
             kind: RelationKind::BelongsTo,
             target_entity: "User".to_string(),
             foreign_key: None,
+            options: Default::default(),
             through: None,
         });
         order.add_relation(Relation {
@@ -118,6 +120,7 @@ mod tests {
             kind: RelationKind::HasMany,
             target_entity: "OrderItem".to_string(),
             foreign_key: Some("order_id".to_string()),
+            options: Default::default(),
             through: None,
         });
         schema.add_entity(order);
@@ -165,6 +168,7 @@ mod tests {
             kind: RelationKind::BelongsTo,
             target_entity: "Order".to_string(),
             foreign_key: None,
+            options: Default::default(),
             through: None,
         });
         schema.add_entity(item);

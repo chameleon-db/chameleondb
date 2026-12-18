@@ -138,7 +138,7 @@ If no name is provided, initializes in current directory.`,
 		// Create example schema
 		if choices.CreateExample && !initwizard.HasSchemaFiles(schemasDir) {
 			schemaPath := filepath.Join(schemasDir, "example.cham")
-			created, err := initwizard.WriteFileIfAbsent(schemaPath, []byte(exampleSchema()), 0644)
+			created, err := initwizard.WriteFileIfAbsent(schemaPath, []byte(exampleSchema(choices.ExactNaming)), 0644)
 			if err != nil {
 				return fmt.Errorf("failed to create example schema: %w", err)
 			}
@@ -266,9 +266,15 @@ func init() {
 	rootCmd.AddCommand(initCmd)
 }
 
-func exampleSchema() string {
+func exampleSchema(exact bool) string {
+	strategy := "plural"
+	if exact {
+		strategy = "exact"
+	}
 	return `// ChameleonDB Example Schema
 // This is a simple blog schema to get you started
+
+naming ` + strategy + `;
 
 entity User {
     id: uuid primary default uuid(),

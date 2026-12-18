@@ -72,25 +72,7 @@ pub struct ForeignKey {
     pub referenced_table: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Action {
-    Cascade,
-    Restrict,
-    #[serde(rename = "set null")]
-    SetNull,
-    #[serde(rename = "set default")]
-    SetDefault,
-    #[serde(rename = "no action")]
-    NoAction,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Naming {
-    Plural,
-    Exact,
-}
+pub use crate::ast::{Action, Naming};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LogicalField {

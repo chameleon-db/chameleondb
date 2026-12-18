@@ -19,7 +19,7 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
     // Entities, keyed by table name so that collisions are detected.
     let mut by_table: BTreeMap<String, &Entity> = BTreeMap::new();
     for entity in &schema.entities {
-        let table = table_name(&entity.name);
+        let table = table_name(entity, schema.naming);
         if !is_storable(&table) {
             return Err(CanonicalError::InvalidStorageName {
                 path: entity.name.clone(),
@@ -47,7 +47,7 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
     for entity in by_table.values() {
         for field in entity.sorted_fields() {
             fields.push(LogicalField {
-                column: column_name(&field.name),
+                column: column_name(entity, &field.name),
                 entity: entity.name.clone(),
                 name: field.name.clone(),
             });
@@ -57,7 +57,6 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
                 schema,
                 entity,
                 relation,
-                &tables,
                 &mut keys,
                 &mut unsupported,
             )?);
@@ -91,7 +90,7 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
         logical: Logical {
             entities,
             fields,
-            naming: Naming::Plural,
+            naming: schema.naming,
             relations,
         },
         storage: Storage {
@@ -108,7 +107,6 @@ fn build_relation(
     schema: &Schema,
     entity: &Entity,
     relation: &Relation,
-    tables: &BTreeMap<String, Table>,
     keys: &mut KeyDeclarations,
     unsupported: &mut Vec<Unsupported>,
 ) -> Result<LogicalRelation, CanonicalError> {
@@ -134,11 +132,6 @@ fn build_relation(
         target_columns: None,
     };
     let many = relation.kind == RelationKind::HasMany;
-    let key = if many {
-        relation.foreign_key.clone()
-    } else {
-        schema.belongs_to_key(entity, relation).ok()
-    };
     if let Some(through) = &relation.through {
         unsupported.push(Unsupported {
             construct: "relation_through".into(),
@@ -151,24 +144,25 @@ fn build_relation(
             detail: kind.into(),
             path,
         });
-    } else if let Some(key) = key {
+    } else if let Ok(key) = schema.relation_key(entity, relation) {
         let (owner, child) = if many {
             (entity, target)
         } else {
             (target, entity)
         };
-        let referenced_table = table_name(&owner.name);
-        let referenced_columns = tables
-            .get(&referenced_table)
-            .map(|t| t.primary_key.clone())
-            .unwrap_or_default();
+        let referenced_table = table_name(owner, schema.naming);
+        let referenced_columns: Vec<_> = relation
+            .referenced_fields(owner)
+            .iter()
+            .map(|field| column_name(owner, field))
+            .collect();
         if referenced_columns.is_empty() {
             return Err(CanonicalError::MissingPrimaryKey {
                 path,
                 entity: owner.name.clone(),
             });
         }
-        let columns = vec![column_name(&key)];
+        let columns: Vec<_> = key.iter().map(|field| column_name(child, field)).collect();
         let (source, destination) = if many {
             (&referenced_columns, &columns)
         } else {
@@ -176,11 +170,11 @@ fn build_relation(
         };
         logical.source_columns = Some(source.clone());
         logical.target_columns = Some(destination.clone());
-        let identity = (table_name(&child.name), columns.clone());
+        let identity = (table_name(child, schema.naming), columns.clone());
         let fk = ForeignKey {
             columns,
-            on_delete: None,
-            on_update: None,
+            on_delete: relation.options.on_delete,
+            on_update: relation.options.on_update,
             referenced_columns,
             referenced_table,
         };
@@ -221,7 +215,7 @@ fn build_table(
 
     for field in entity.sorted_fields() {
         let path = format!("{}.{}", entity.name, field.name);
-        let name = column_name(&field.name);
+        let name = column_name(entity, &field.name);
         if !is_storable(&name) {
             return Err(CanonicalError::InvalidStorageName { path, name });
         }
@@ -262,8 +256,8 @@ fn build_table(
     }
 
     if primary_key.len() > 1 {
-        // The DSL has no syntax for a composite key and the AST keeps no
-        // declaration order, so the key order would be invented.
+        // An unchecked AST with multiple field-level primary flags has
+        // no key order. Only an entity-level declaration specifies it.
         unsupported.push(Unsupported {
             construct: "composite_primary_key".to_string(),
             detail: primary_key.iter().cloned().collect::<Vec<_>>().join(","),
@@ -271,6 +265,17 @@ fn build_table(
         });
     }
 
+    let storage_key = |key: &Vec<String>| {
+        key.iter()
+            .map(|field| column_name(entity, field))
+            .collect::<Vec<_>>()
+    };
+    unique.extend(entity.storage.unique.iter().map(storage_key));
+    let primary_key = if entity.storage.primary.is_empty() {
+        primary_key.into_iter().collect()
+    } else {
+        storage_key(&entity.storage.primary)
+    };
     unique.sort();
     unique.dedup();
 
@@ -278,7 +283,7 @@ fn build_table(
         columns: columns.into_values().collect(),
         foreign_keys: Vec::new(),
         name: table.to_string(),
-        primary_key: primary_key.into_iter().collect(),
+        primary_key,
         unique,
     })
 }

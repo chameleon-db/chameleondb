@@ -277,6 +277,9 @@ func (qb *QueryBuilder) ToSQL() (*GeneratedSQL, error) {
 		return nil, fmt.Errorf("no schema loaded")
 	}
 
+	if err := qb.engine.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	queryJSON, err := json.Marshal(qb.query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to serialize query: %w", err)
@@ -303,6 +306,10 @@ func (qb *QueryBuilder) ToSQL() (*GeneratedSQL, error) {
 // Execute generates SQL and runs it against the database
 func (qb *QueryBuilder) Execute(ctx context.Context) (*QueryResult, error) {
 	if qb.engine.executor == nil {
+		// Report unsupported naming even when no connection is configured.
+		if err := qb.engine.schema.CheckRuntimeNaming(); err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("executor not initialized - call engine.Connect() first")
 	}
 

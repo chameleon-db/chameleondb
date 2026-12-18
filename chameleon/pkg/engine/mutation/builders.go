@@ -50,6 +50,9 @@ func (ib *InsertBuilder) Debug() engine.InsertMutation {
 
 // Execute implements engine.InsertMutation
 func (ib *InsertBuilder) Execute(ctx context.Context) (*engine.InsertResult, error) {
+	if err := ib.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	start := time.Now()
 
 	// Validate
@@ -229,6 +232,9 @@ func (ub *UpdateBuilder) Debug() engine.UpdateMutation {
 
 // Execute implements engine.UpdateMutation
 func (ub *UpdateBuilder) Execute(ctx context.Context) (*engine.UpdateResult, error) {
+	if err := ub.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	start := time.Now()
 
 	// Validate
@@ -419,6 +425,9 @@ func (db *DeleteBuilder) Debug() engine.DeleteMutation {
 
 // Execute implements engine.DeleteMutation
 func (db *DeleteBuilder) Execute(ctx context.Context) (*engine.DeleteResult, error) {
+	if err := db.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	start := time.Now()
 
 	// Validate

@@ -34,6 +34,15 @@ impl TypeCheckResult {
 
 /// Run all type checks on a schema
 pub fn type_check(schema: &Schema) -> TypeCheckResult {
+    TypeCheckResult {
+        errors: checked_model(schema).err().unwrap_or_default(),
+    }
+}
+
+/// Resolve cross-declaration conflicts once for all validated consumers.
+pub(crate) fn checked_model(
+    schema: &Schema,
+) -> Result<crate::canonical::CanonicalSchema, Vec<TypeCheckError>> {
     let mut errors: Vec<TypeCheckError> = Vec::new();
     let mut entity_names: HashMap<String, Vec<usize>> = HashMap::new();
 
@@ -97,20 +106,32 @@ pub fn type_check(schema: &Schema) -> TypeCheckResult {
     errors.extend(constraints::check_annotations(schema));
     errors.extend(constraints::check_defaults(schema));
 
-    TypeCheckResult { errors }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    crate::canonical::canonicalize(schema).map_err(|err| {
+        let path = match &err {
+            crate::canonical::CanonicalError::ConflictingKeys { second, .. } => second.clone(),
+            _ => "schema".into(),
+        };
+        vec![TypeCheckError::InvalidDeclaration {
+            path,
+            reason: err.to_string(),
+        }]
+    })
 }
 
 /// Reject entities whose table names collide or cannot be stored, and fields
 /// whose column names collide after case folding or cannot be stored.
 /// Exact duplicates are reported by the duplicate checks above, not here.
 fn check_storage_names(schema: &Schema) -> Vec<TypeCheckError> {
-    use crate::sql::naming::{entity_to_table, quote_ident};
+    use crate::canonical::vocabulary::{column_name, is_storable, table_name};
 
     let mut errors = Vec::new();
     let mut tables: BTreeMap<String, &str> = BTreeMap::new();
     for entity in &schema.entities {
-        let table = entity_to_table(&entity.name);
-        if quote_ident(&table).is_none() {
+        let table = table_name(entity, schema.naming);
+        if !is_storable(&table) {
             errors.push(TypeCheckError::InvalidTableName {
                 entity: entity.name.clone(),
                 len: table.len(),
@@ -136,15 +157,15 @@ fn check_storage_names(schema: &Schema) -> Vec<TypeCheckError> {
     for entity in &schema.entities {
         let mut columns: BTreeMap<String, &str> = BTreeMap::new();
         for field in entity.sorted_fields() {
-            if quote_ident(&field.name).is_none() {
+            let column = column_name(entity, &field.name);
+            if !is_storable(&column) {
                 errors.push(TypeCheckError::InvalidColumnName {
                     entity: entity.name.clone(),
                     field: field.name.clone(),
-                    len: field.name.len(),
+                    len: column.len(),
                 });
                 continue;
             }
-            let column = field.name.to_ascii_lowercase();
             match columns.get(&column) {
                 Some(first) if *first != field.name => {
                     errors.push(TypeCheckError::ColumnNameCollision {
@@ -200,6 +221,7 @@ mod tests {
                     kind,
                     target_entity: target.to_string(),
                     foreign_key: fk.map(|s| s.to_string()),
+                    options: Default::default(),
                     through: None,
                 });
             }
@@ -774,16 +796,15 @@ mod tests {
     }
 
     #[test]
-    fn test_has_many_parent_key_must_be_id() {
-        let errors = check_source(
-            "entity C {\n    code: string primary,\n    os: [O] via c_code,\n}\nentity O {\n    id: uuid primary,\n    c_code: string,\n}\n",
-        );
-        assert!(
-            errors
-                .iter()
-                .any(|e| matches!(e, TypeCheckError::UnsupportedParentKey { .. })),
-            "{:?}",
-            errors
+    fn test_has_many_references_named_primary_key() {
+        let model = crate::canonical::canonicalize_source(
+            "entity C { code: string primary, os: [O] via c_code, }
+             entity O { id: uuid primary, c_code: string, }",
+        )
+        .unwrap();
+        assert_eq!(
+            model.storage.tables[1].foreign_keys[0].referenced_columns,
+            ["code"]
         );
     }
 
@@ -817,17 +838,18 @@ mod tests {
     }
 
     #[test]
-    fn test_mutual_has_many_is_still_a_cycle() {
-        let errors = check_source(
-            "entity A {\n    id: uuid primary,\n    bs: [B] via a_id,\n    b_id: uuid,\n}\nentity B {\n    id: uuid primary,\n    a_id: uuid,\n    as_: [A] via b_id,\n}\n",
-        );
-        assert!(
-            errors
-                .iter()
-                .any(|e| matches!(e, TypeCheckError::CircularDependency { .. })),
-            "{:?}",
-            errors
-        );
+    fn test_mutual_has_many_retains_both_constraints() {
+        let model = crate::canonical::canonicalize_source(
+            "entity A { id: uuid primary, bs: [B] via a_id, b_id: uuid, }
+             entity B { id: uuid primary, a_id: uuid, as_: [A] via b_id, }",
+        )
+        .unwrap();
+        assert_eq!(model.storage.tables.len(), 2);
+        assert!(model
+            .storage
+            .tables
+            .iter()
+            .all(|table| table.foreign_keys.len() == 1));
     }
 
     #[test]
@@ -1057,3 +1079,6 @@ mod tests {
         assert!(errors.is_empty(), "{:?}", errors);
     }
 }
+
+#[cfg(test)]
+mod relational_tests;

@@ -3,15 +3,58 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Schema represents the complete database schema
 type Schema struct {
+	Naming   string    `json:"naming,omitempty"`
 	Entities []*Entity `json:"entities"`
 }
 
-// Entity represents a database entity (table)
+// CheckRuntimeNaming blocks legacy SQL paths until S4. Check the whole
+// schema because a query can navigate to entities beyond its root.
+func (s *Schema) CheckRuntimeNaming() error {
+	if s == nil {
+		return fmt.Errorf("schema not loaded")
+	}
+	unsupported := func(construct, path string) error {
+		return fmt.Errorf("current ChameleonDB runtime limitation: %s at %s cannot be used for queries or mutations. Support is planned for a later v1.5 stage", construct, path)
+	}
+	if s.Naming == "exact" {
+		for _, entity := range s.Entities {
+			if entity != nil {
+				return unsupported("naming exact", "entity "+entity.Name)
+			}
+		}
+		return unsupported("naming exact", "schema with no entities")
+	}
+	for _, entity := range s.Entities {
+		if entity == nil || entity.Storage == nil {
+			continue
+		}
+		if entity.Storage.Table != nil {
+			return unsupported("@table", "entity "+entity.Name)
+		}
+		if len(entity.Storage.Columns) > 0 {
+			field := slices.Sorted(maps.Keys(entity.Storage.Columns))[0]
+			return unsupported("@column", "field "+entity.Name+"."+field)
+		}
+	}
+	return nil
+}
+
+// StorageDeclaration carries the core's declarations across the JSON boundary.
+type StorageDeclaration struct {
+	Table   *string           `json:"table,omitempty"`
+	Columns map[string]string `json:"columns,omitempty"`
+	Primary []string          `json:"primary,omitempty"`
+	Unique  [][]string        `json:"unique,omitempty"`
+}
+
 type Entity struct {
+	Storage   *StorageDeclaration  `json:"storage,omitempty"`
 	Name      string               `json:"name"`
 	Fields    map[string]*Field    `json:"fields"`
 	Relations map[string]*Relation `json:"relations"`
@@ -91,13 +134,21 @@ func (ft FieldType) String() string {
 	return fmt.Sprintf("%s(%v)", ft.Kind, ft.Param)
 }
 
-// Relation represents a relationship between entities
+// RelationOptions preserves ordered keys and actions from the Rust parser.
+type RelationOptions struct {
+	Composite  []string `json:"composite,omitempty"`
+	References []string `json:"references,omitempty"`
+	OnDelete   string   `json:"on_delete,omitempty"`
+	OnUpdate   string   `json:"on_update,omitempty"`
+}
+
 type Relation struct {
-	Name         string       `json:"name"`
-	Kind         RelationKind `json:"kind"`
-	TargetEntity string       `json:"target_entity"`
-	ForeignKey   *string      `json:"foreign_key,omitempty"`
-	Through      *string      `json:"through,omitempty"`
+	Options      *RelationOptions `json:"options,omitempty"`
+	Name         string           `json:"name"`
+	Kind         RelationKind     `json:"kind"`
+	TargetEntity string           `json:"target_entity"`
+	ForeignKey   *string          `json:"foreign_key,omitempty"`
+	Through      *string          `json:"through,omitempty"`
 }
 
 // RelationKind represents the type of relationship

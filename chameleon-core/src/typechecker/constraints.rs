@@ -13,19 +13,62 @@ pub fn check_primary_keys(schema: &Schema) -> Vec<TypeCheckError> {
             .map(|field| field.name.clone())
             .collect();
 
-        match primary_keys.len() {
-            0 => errors.push(TypeCheckError::MissingPrimaryKey {
-                entity: entity.name.clone(),
-            }),
-            1 => {} // Ok
-            _ => errors.push(TypeCheckError::MultiplePrimaryKeys {
-                entity: entity.name.clone(),
-                fields: primary_keys,
-            }),
+        let primary = &entity.storage.primary;
+        if !primary.is_empty() {
+            if !primary_keys.is_empty() {
+                errors.push(TypeCheckError::InvalidDeclaration {
+                    path: format!("{}.#primary", entity.name),
+                    reason: format!(
+                        "entity primary key conflicts with field primary '{}.{}'",
+                        entity.name,
+                        primary_keys.join(", ")
+                    ),
+                });
+            }
+            validate_key(entity, primary, "#primary", &mut errors);
+        } else {
+            match primary_keys.len() {
+                0 => errors.push(TypeCheckError::MissingPrimaryKey {
+                    entity: entity.name.clone(),
+                }),
+                1 => {} // Ok
+                _ => errors.push(TypeCheckError::MultiplePrimaryKeys {
+                    entity: entity.name.clone(),
+                    fields: primary_keys,
+                }),
+            }
+        }
+        for (i, key) in entity.storage.unique.iter().enumerate() {
+            validate_key(entity, key, &format!("#unique{}", i + 1), &mut errors);
         }
     }
 
     errors
+}
+
+fn validate_key(
+    entity: &crate::ast::Entity,
+    key: &[String],
+    item: &str,
+    errors: &mut Vec<TypeCheckError>,
+) {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut invalid = |reason| {
+        errors.push(TypeCheckError::InvalidDeclaration {
+            path: format!("{}.{item}", entity.name),
+            reason,
+        })
+    };
+    if key.len() < 2 {
+        invalid("expected at least two fields".into());
+    }
+    for name in key {
+        if !entity.fields.contains_key(name) {
+            invalid(format!("unknown field '{}.{name}'", entity.name));
+        } else if !seen.insert(name) {
+            invalid(format!("duplicate field '{}.{name}'", entity.name));
+        }
+    }
 }
 
 /// Validates modifier combinations that make no sense together
@@ -35,7 +78,8 @@ pub fn check_field_modifiers(schema: &Schema) -> Vec<TypeCheckError> {
     for entity in &schema.entities {
         for field in entity.sorted_fields() {
             // A primary key is always NOT NULL in PostgreSQL
-            if field.primary_key && field.nullable {
+            if (field.primary_key || entity.storage.primary.contains(&field.name)) && field.nullable
+            {
                 errors.push(TypeCheckError::NullablePrimaryKey {
                     entity: entity.name.clone(),
                     field: field.name.clone(),
@@ -81,7 +125,7 @@ pub fn check_annotations(schema: &Schema) -> Vec<TypeCheckError> {
                 }
 
                 // 2. Primary keys no pueden tener annotations
-                if field.primary_key {
+                if field.primary_key || entity.storage.primary.contains(&field.name) {
                     errors.push(TypeCheckError::AnnotationOnConstrainedField {
                         entity: entity.name.clone(),
                         field: field.name.clone(),
@@ -91,7 +135,13 @@ pub fn check_annotations(schema: &Schema) -> Vec<TypeCheckError> {
                 }
 
                 // 3. Unique fields no pueden tener annotations
-                if field.unique {
+                if field.unique
+                    || entity
+                        .storage
+                        .unique
+                        .iter()
+                        .any(|key| key.contains(&field.name))
+                {
                     errors.push(TypeCheckError::AnnotationOnConstrainedField {
                         entity: entity.name.clone(),
                         field: field.name.clone(),

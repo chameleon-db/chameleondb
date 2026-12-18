@@ -362,3 +362,25 @@ func TestProcessPlaygroundSQL_QueryValuesAreNotInSQLText(t *testing.T) {
 		t.Errorf("unexpected eager queries: %#v", response.EagerQueries)
 	}
 }
+
+func TestPlaygroundRuntimeNaming(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"naming exact; entity Product { id: int primary, }", "naming exact at entity Product"},
+		{`@table("Inventory") entity Product { id: int primary, }`, "@table at entity Product"},
+		{`entity Product { id: int primary @column("ID"), }`, "@column at field Product.id"},
+	} {
+		for _, req := range []playgroundSQLRequest{
+			{Schema: tc.source, Query: &engine.QueryJSON{Entity: "Product"}},
+			{Schema: tc.source, Mutation: &playgroundSQLMutation{Type: "insert", Entity: "Product", Set: map[string]interface{}{"id": 1}}},
+		} {
+			input, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := processPlaygroundSQL(input)
+			if r.OK || r.MainQuery != "" || len(r.EagerQueries) > 0 || r.Error == nil || r.Error.Stage != "query_compilation" || !strings.Contains(r.Error.Message, tc.want) {
+				t.Fatalf("%s: unexpected response %+v, error %+v", tc.want, r, r.Error)
+			}
+		}
+	}
+}

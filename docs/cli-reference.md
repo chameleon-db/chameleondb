@@ -169,7 +169,13 @@ The DSL types, their contracts, their PostgreSQL mapping, the allowed defaults a
 
 ## Table names
 
-Each entity is stored in one table whose name is derived from the entity name. `migrate`, queries, mutations and `introspect` use the same rule, implemented once in the Rust core (`chameleon-core/src/sql/naming.rs`); the Go runtime calls it through the FFI.
+On the v1.5 development branch, `chameleon init` writes `naming plural;` in the example by default. In the interactive connection menu, accepting the example and indicating Spanish names lets you choose `naming exact;`. Put one declaration before the first entity in the combined schema. Omitting it selects the English plural rule.
+
+`naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names still fold to lowercase. Explicit names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
+
+**Development scope.** Use `chameleon validate` to check these declarations. The current generator rejects exact naming, storage overrides, composite constraints, referential actions and cycles. Schema-aware SQL generation is planned for S3. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
+
+The default table naming rule in `chameleon-core/src/sql/naming.rs` has two steps.
 
 1. **snake_case.** The name is split into words, lower-cased and joined with `_`. A run of capitals is an acronym; when a capital and a lower-case letter follow it, the split goes before that last capital. Digits stay with the word before them.
 2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept; otherwise `s` is appended.
@@ -187,4 +193,32 @@ Each entity is stored in one table whose name is derived from the entity name. `
 
 `check` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same column after case folding (`email` and `Email`), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
 
-There is no per-entity override of the table name yet. `introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
+`introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
+
+## Ordered keys and relations on the v1.5 development branch
+
+This example is for validation and canonicalization.
+
+```cham
+naming exact;
+
+@table("Order") entity Parent {
+    z: int @column("Zed"),
+    a: int,
+    primary (z, a);
+    unique (a, z);
+}
+
+entity HTTPServer {
+    id: int primary,
+    x: int,
+    y: int @column("Código"),
+    owner: Parent via (y, x) references (a, z) on delete cascade on update restrict,
+}
+```
+
+Use field modifiers for single-column keys. An entity-level key lists at least two fields in order. A field-level primary key cannot coexist with an entity-level primary key. In this example, `y` references `a` and `x` references `z`. Omitting `references` selects the primary key. Explicit targets must match a primary or unique key in order, with matching types in each position.
+
+A matching has-many declaration on the parent and belongs-to declaration on the child yield one foreign key. Actions may be `cascade`, `restrict`, `set null`, `set default` or `no action`. For `set null`, every local field must be nullable. For `set default`, each non-nullable field must declare a default. An explicit `no action` differs from omission in the declared digest.
+
+Validation accepts self-references and cycles. With immediate, non-nullable foreign keys in both directions, inserting the first pair of rows can fail even when the schema is valid.
