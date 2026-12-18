@@ -211,9 +211,9 @@ fn logical_section_keeps_names_and_resolved_keys() {
 }
 
 #[test]
-fn column_names_fold_to_lower_case() {
+fn column_names_preserve_case() {
     let c = canonicalize_source("entity A { id: uuid primary, displayName: string, }").unwrap();
-    assert_eq!(c.storage.tables[0].columns[0].name, "displayname");
+    assert_eq!(c.storage.tables[0].columns[0].name, "displayName");
 }
 
 // ─── Unsupported constructs are listed ───
@@ -383,7 +383,7 @@ fn type_checker_rejects_storage_name_problems_first() {
     let long_entity = format!("entity E{} {{ id: uuid primary, }}", "a".repeat(62));
     for src in [
         "entity User { id: uuid primary, }\nentity USER { id: uuid primary, }",
-        "entity A { id: uuid primary, Name: string, name: string, }",
+        "entity A { id: uuid primary, Name: string @column(\"name\"), name: string, }",
         long_field.as_str(),
         long_entity.as_str(),
     ] {
@@ -411,8 +411,10 @@ fn entities_that_share_a_table_are_rejected() {
 
 #[test]
 fn fields_that_share_a_column_are_rejected() {
-    let err = canonicalize_unchecked("entity A { id: uuid primary, Name: string, name: string, }")
-        .unwrap_err();
+    let err = canonicalize_unchecked(
+        "entity A { id: uuid primary, Name: string @column(\"name\"), name: string, }",
+    )
+    .unwrap_err();
     assert!(
         matches!(err, CanonicalError::NameCollision { .. }),
         "{:?}",
@@ -705,7 +707,10 @@ fn logical_changes_preserve_storage() {
         "logical.naming"
     );
     assert!(diff_schema(&original, &renamed, DiffMode::Observed).is_empty());
-    let a = canonicalize_source("entity A { id: uuid primary, userName: string, }").unwrap();
+    let a = canonicalize_source(
+        "entity A { id: uuid primary, userName: string @column(\"username\"), }",
+    )
+    .unwrap();
     let b = canonicalize_source("entity A { id: uuid primary, username: string, }").unwrap();
     assert_ne!(a.digest(), b.digest());
     assert!(diff_storage(&a, &b).is_empty());

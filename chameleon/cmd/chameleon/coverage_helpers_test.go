@@ -208,6 +208,7 @@ entity User {
 		t.Fatal("string helpers returned unexpected values")
 	}
 	for name, want := range map[string]string{"User": "users", "Person": "people", "OrderItem": "order_items", "Category": "categories"} {
+		want = "\"" + want + "\""
 		if got, err := playgroundTableName(&engine.Entity{Name: name}); err != nil || got != want {
 			t.Fatalf("playgroundTableName(%s) = %q, %v; want %q", name, got, err, want)
 		}

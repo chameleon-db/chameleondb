@@ -117,7 +117,7 @@ func TestProcessPlaygroundSQL_MutationInsert(t *testing.T) {
 		t.Fatalf("expected successful response, got error: %+v", response.Error)
 	}
 
-	if !strings.Contains(response.MainQuery, "INSERT INTO users") {
+	if !strings.Contains(response.MainQuery, `INSERT INTO "users"`) {
 		t.Fatalf("expected INSERT SQL, got %q", response.MainQuery)
 	}
 }
@@ -153,10 +153,10 @@ func TestProcessPlaygroundSQL_MutationUpdate(t *testing.T) {
 		t.Fatalf("expected successful response, got error: %+v", response.Error)
 	}
 
-	if !strings.Contains(response.MainQuery, "UPDATE users SET") {
+	if !strings.Contains(response.MainQuery, `UPDATE "users" SET`) {
 		t.Fatalf("expected UPDATE SQL, got %q", response.MainQuery)
 	}
-	if !strings.Contains(response.MainQuery, "WHERE email = $2") {
+	if !strings.Contains(response.MainQuery, `WHERE "email" = $2`) {
 		t.Fatalf("expected WHERE clause, got %q", response.MainQuery)
 	}
 	if strings.Contains(response.MainQuery, "ana@mail.com") {
@@ -194,7 +194,7 @@ func TestProcessPlaygroundSQL_MutationDelete(t *testing.T) {
 		t.Fatalf("expected successful response, got error: %+v", response.Error)
 	}
 
-	if !strings.Contains(response.MainQuery, "DELETE FROM users") {
+	if !strings.Contains(response.MainQuery, `DELETE FROM "users"`) {
 		t.Fatalf("expected DELETE SQL, got %q", response.MainQuery)
 	}
 }

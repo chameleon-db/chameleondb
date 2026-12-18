@@ -16,8 +16,8 @@ use crate::sql::naming::{entity_to_table, pascal_to_snake};
 
 use super::model::CanonicalDefault;
 
-/// Explicit identifiers retain their spelling. Implicit column names
-/// preserve the pre-chm2 folding rule.
+pub use crate::sql::naming::is_storable;
+
 pub fn table_name(entity: &Entity, naming: Naming) -> String {
     entity
         .storage
@@ -35,11 +35,7 @@ pub fn column_name(entity: &Entity, field: &str) -> String {
         .columns
         .get(field)
         .cloned()
-        .unwrap_or_else(|| field.to_ascii_lowercase())
-}
-
-pub fn is_storable(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 63 && !name.contains(['\0', '"'])
+        .unwrap_or_else(|| field.to_owned())
 }
 
 /// Engine-neutral name of a field type, matching what the type means today.
@@ -191,7 +187,7 @@ mod tests {
     fn names_follow_the_storage_rules() {
         let entity = Entity::new("OrderItem".into());
         assert_eq!(table_name(&entity, Naming::Plural), "order_items");
-        assert_eq!(column_name(&entity, "displayName"), "displayname");
+        assert_eq!(column_name(&entity, "displayName"), "displayName");
         assert!(is_storable("users"));
         assert!(!is_storable(&"a".repeat(64)));
     }

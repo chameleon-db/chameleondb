@@ -8,6 +8,16 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Breaking changes
+- PostgreSQL identifiers are quoted. Mixed-case field names retain their spelling.
+  Map a field to its previous lowercase name with `@column` if needed.
+- English table names ending in x, ch or sh now take es. Quiz and Buzz
+  become quizzes and buzzes (#117). These changes affect schema digests.
+  Migrations never rename existing tables. Review the dry run and manually
+  rename affected tables before applying, for example
+  `ALTER TABLE "quizs" RENAME TO "quizzes";`, or keep the old spelling
+  with `@table("quizs")`. The Go runtime guard for overrides remains until S4.
+
 ### Fixed
 - `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
 

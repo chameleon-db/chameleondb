@@ -93,7 +93,7 @@ pub(crate) fn checked_model(
 
     // Storage names (E1-17): what the migration would create must be a
     // valid, distinct identifier. PostgreSQL truncates names longer than 63
-    // bytes and folds unquoted names to lower case.
+    // bytes.
     errors.extend(check_storage_names(schema));
 
     // Relations
@@ -122,7 +122,7 @@ pub(crate) fn checked_model(
 }
 
 /// Reject entities whose table names collide or cannot be stored, and fields
-/// whose column names collide after case folding or cannot be stored.
+/// whose column names collide after resolving overrides or cannot be stored.
 /// Exact duplicates are reported by the duplicate checks above, not here.
 fn check_storage_names(schema: &Schema) -> Vec<TypeCheckError> {
     use crate::canonical::vocabulary::{column_name, is_storable, table_name};
@@ -957,7 +957,7 @@ mod tests {
     #[test]
     fn test_fields_whose_columns_collide_or_are_too_long_are_rejected() {
         let errors = check_source(
-            "entity User {\n    id: uuid primary,\n    email: string,\n    Email: string,\n}\n",
+            "entity User {\n    id: uuid primary,\n    email: string,\n    Email: string @column(\"email\"),\n}\n",
         );
         assert!(
             errors.iter().any(|e| matches!(e, TypeCheckError::ColumnNameCollision { column, .. } if column == "email")),

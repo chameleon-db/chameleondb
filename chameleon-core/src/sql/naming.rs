@@ -25,9 +25,10 @@
 //!      (`Category` -> `categories`; `Key` -> `keys`);
 //!    - a word ending in `s` is kept as it is (`News` -> `news`,
 //!      `Campus` -> `campus`);
+//!    - words ending in x, ch or sh take es,
 //!    - otherwise `s` is appended (`User` -> `users`).
 //!
-//! Field names pass through; the database folds unquoted names to lower case.
+//! Column names retain their spelling unless explicitly mapped.
 
 /// Irregular plurals, by singular word (lower case, sorted by singular).
 ///
@@ -47,6 +48,7 @@ pub const IRREGULAR_PLURALS: &[(&str, &str)] = &[
     ("branch", "branches"),
     ("bus", "buses"),
     ("business", "businesses"),
+    ("buzz", "buzzes"),
     ("calf", "calves"),
     ("child", "children"),
     ("class", "classes"),
@@ -82,6 +84,7 @@ pub const IRREGULAR_PLURALS: &[(&str, &str)] = &[
     ("phenomenon", "phenomena"),
     ("potato", "potatoes"),
     ("process", "processes"),
+    ("quiz", "quizzes"),
     ("radius", "radii"),
     ("search", "searches"),
     ("self", "selves"),
@@ -198,6 +201,12 @@ fn pluralize_word(word: &str) -> String {
     if word.ends_with('s') {
         return word.to_string();
     }
+    if ["x", "ch", "sh"]
+        .iter()
+        .any(|ending| word.ends_with(ending))
+    {
+        return format!("{word}es");
+    }
     format!("{}s", word)
 }
 
@@ -223,32 +232,26 @@ fn singularize_word(word: &str) -> String {
             return format!("{}y", &word[..stem.len()]);
         }
     }
+    if ["xes", "ches", "shes"]
+        .iter()
+        .any(|ending| lower.ends_with(ending))
+    {
+        return word[..word.len() - 2].to_string();
+    }
     if lower.len() > 1 && lower.ends_with('s') && !lower.ends_with("ss") {
         return word[..word.len() - 1].to_string();
     }
     word.to_string()
 }
 
-/// Maximum identifier length accepted by PostgreSQL.
-const MAX_IDENT_LEN: usize = 63;
+/// PostgreSQL's default identifier limit is in bytes.
+pub fn is_storable(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 63 && !name.contains(['\0', '"'])
+}
 
-/// Validate a name and render it as a quoted PostgreSQL identifier.
-///
-/// This is the only place identifiers are turned into SQL text. A name must
-/// start with an ASCII letter or `_`, continue with ASCII letters, digits or
-/// `_`, and fit in 63 bytes. Names are folded to lower case, which is how
-/// PostgreSQL treats the unquoted names emitted by the migration generator.
-/// Returns `None` for anything else.
+/// Render one physical identifier. A period is part of its name.
 pub fn quote_ident(name: &str) -> Option<String> {
-    let mut chars = name.chars();
-    let first = chars.next()?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return None;
-    }
-    if name.len() > MAX_IDENT_LEN || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
-        return None;
-    }
-    Some(format!("\"{}\"", name.to_ascii_lowercase()))
+    is_storable(name).then(|| format!("\"{name}\""))
 }
 
 #[cfg(test)]
@@ -259,30 +262,36 @@ mod tests {
     fn test_quote_ident_accepts_plain_names() {
         assert_eq!(quote_ident("users").as_deref(), Some("\"users\""));
         assert_eq!(quote_ident("_a1").as_deref(), Some("\"_a1\""));
-        assert_eq!(quote_ident("createdAt").as_deref(), Some("\"createdat\""));
+        assert_eq!(quote_ident("createdAt").as_deref(), Some("\"createdAt\""));
     }
 
     #[test]
     fn test_quote_ident_rejects_other_names() {
-        let too_long = "a".repeat(64);
+        for name in ["", "a\"b", "a\0b", &"a".repeat(64), &"é".repeat(32)] {
+            assert!(quote_ident(name).is_none());
+        }
         for name in [
-            "",
-            "1a",
-            "a b",
-            "a-b",
-            "a.b",
-            "a\"b",
-            "a'b",
-            "a;b",
-            "a--b",
-            "a/*b",
-            "a\\b",
-            "a\0b",
-            "\u{e9}a",
-            "a\u{e9}",
-            too_long.as_str(),
+            "1a", "a b", "a-b", "a.b", "a'b", "a;b", "a--b", "a/*b", "a\\b", "éa", "aé",
         ] {
-            assert!(quote_ident(name).is_none(), "accepted {:?}", name);
+            assert_eq!(quote_ident(name), Some(format!("\"{name}\"")));
+        }
+    }
+
+    #[test]
+    fn plural_suffixes_round_trip() {
+        for (entity, table) in [
+            ("Quiz", "quizzes"),
+            ("Buzz", "buzzes"),
+            ("Wish", "wishes"),
+            ("Dish", "dishes"),
+            ("Watch", "watches"),
+            ("Church", "churches"),
+            ("Prefix", "prefixes"),
+            ("Suffix", "suffixes"),
+            ("MyQuiz", "my_quizzes"),
+        ] {
+            assert_eq!(entity_to_table(entity), table);
+            assert_eq!(table_to_entity(table), entity);
         }
     }
 

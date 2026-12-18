@@ -132,6 +132,14 @@ const char *generate_mutation_sql(const char *mutation_json,
                                   const char *schema_json);
 
 /**
+ * Render one physical identifier, preserving case (ADR-0017).
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_quote_ident(const char *input, char **error_out);
+
+/**
  * Table name of an entity, under the one naming rule (`sql::naming`,
  * E1-17): `OrderItem` -> `order_items`, `Person` -> `people`.
  *

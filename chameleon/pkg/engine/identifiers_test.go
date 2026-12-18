@@ -9,7 +9,7 @@ func TestQuoteIdentAcceptsPlainNames(t *testing.T) {
 	cases := map[string]string{
 		"users":                 `"users"`,
 		"_a1":                   `"_a1"`,
-		"createdAt":             `"createdat"`,
+		"createdAt":             `"createdAt"`,
 		strings.Repeat("a", 63): `"` + strings.Repeat("a", 63) + `"`,
 	}
 	for name, want := range cases {
@@ -21,12 +21,14 @@ func TestQuoteIdentAcceptsPlainNames(t *testing.T) {
 }
 
 func TestQuoteIdentRejectsOtherNames(t *testing.T) {
-	for _, name := range []string{
-		"", "1a", "a b", "a-b", "a.b", `a"b`, "a'b", "a;b", "a--b", "a/*b",
-		`a\b`, "a\x00b", "éa", "aé", strings.Repeat("a", 64),
-	} {
-		if got, err := QuoteIdent(name); err == nil {
-			t.Errorf("QuoteIdent(%q) accepted, got %q", name, got)
+	for _, name := range []string{"1a", "a b", "a-b", "a.b", "a'b", "a;b", "a--b", "a/*b", "a\\b", "éa", "aé"} {
+		if got, err := QuoteIdent(name); err != nil || got != "\""+name+"\"" {
+			t.Errorf("QuoteIdent(%q) = %q, %v", name, got, err)
+		}
+	}
+	for _, name := range []string{"", "a\"b", "a\x00b", strings.Repeat("é", 32), strings.Repeat("a", 64)} {
+		if _, err := QuoteIdent(name); err == nil {
+			t.Errorf("accepted %q", name)
 		}
 	}
 }

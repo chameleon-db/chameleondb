@@ -603,6 +603,20 @@ unsafe fn string_call(
     }
 }
 
+/// Render one physical identifier, preserving case (ADR-0017).
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_quote_ident(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |name| {
+        crate::sql::naming::quote_ident(name).ok_or_else(|| "invalid identifier".into())
+    })
+}
+
 fn entity_to_table(name: &str) -> Result<String, String> {
     Ok(crate::sql::naming::entity_to_table(name))
 }
@@ -748,6 +762,7 @@ mod tests {
         for f in [
             chameleon_entity_to_table,
             chameleon_table_to_entity,
+            chameleon_quote_ident,
             chameleon_schema_digest,
         ] {
             let (out, err) = naming(f, ptr::null());
@@ -762,6 +777,7 @@ mod tests {
         for f in [
             chameleon_entity_to_table,
             chameleon_table_to_entity,
+            chameleon_quote_ident,
             chameleon_schema_digest,
         ] {
             let (out, err) = naming(f, bytes.as_ptr() as *const c_char);

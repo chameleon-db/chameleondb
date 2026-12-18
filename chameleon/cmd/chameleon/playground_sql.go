@@ -557,7 +557,11 @@ func buildInsertSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		if !ok {
 			return "", nil, fmt.Errorf("field '%s' not found in entity %s", key, entity.Name)
 		}
-		columns = append(columns, toSnakeCase(fieldName))
+		column, err := engine.QuoteIdent(fieldName)
+		if err != nil {
+			return "", nil, err
+		}
+		columns = append(columns, column)
 		values = append(values, params.add(mutation.Set[key]))
 	}
 
@@ -581,7 +585,11 @@ func buildUpdateSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		if !ok {
 			return "", nil, fmt.Errorf("field '%s' not found in entity %s", key, entity.Name)
 		}
-		setClauses = append(setClauses, fmt.Sprintf("%s = %s", toSnakeCase(fieldName), params.add(mutation.Set[key])))
+		column, err := engine.QuoteIdent(fieldName)
+		if err != nil {
+			return "", nil, err
+		}
+		setClauses = append(setClauses, fmt.Sprintf("%s = %s", column, params.add(mutation.Set[key])))
 	}
 
 	whereClauses, err := buildWhereClauses(entity, mutation.Filters, &params)
@@ -633,7 +641,11 @@ func buildWhereClauses(entity *engine.Entity, filters []playgroundSQLMutationFil
 			return nil, err
 		}
 
-		clauses = append(clauses, fmt.Sprintf("%s %s %s", toSnakeCase(fieldName), sqlOp, params.add(filter.Value)))
+		column, err := engine.QuoteIdent(fieldName)
+		if err != nil {
+			return nil, err
+		}
+		clauses = append(clauses, fmt.Sprintf("%s %s %s", column, sqlOp, params.add(filter.Value)))
 	}
 
 	return clauses, nil
@@ -732,8 +744,9 @@ func playgroundTableName(entity *engine.Entity) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid table name for entity %s: %w", entity.Name, err)
 	}
-	if _, err := engine.QuoteIdent(table); err != nil {
+	quoted, err := engine.QuoteIdent(table)
+	if err != nil {
 		return "", fmt.Errorf("invalid table name for entity %s", entity.Name)
 	}
-	return table, nil
+	return quoted, nil
 }
