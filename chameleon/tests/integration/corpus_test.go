@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine/introspect"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
@@ -179,6 +180,10 @@ func TestCorpusLoad(t *testing.T) {
 			require.NoError(t, err)
 			data, err := os.ReadFile(strings.TrimSuffix(file, ".sql") + ".expected.json")
 			require.NoError(t, err)
+			doc := introspect.Project(tables)
+			observed, err := json.Marshal(doc)
+			require.NoError(t, err)
+			require.JSONEq(t, string(data), string(observed))
 			var expected corpusDocument
 			require.NoError(t, json.Unmarshal(data, &expected))
 			require.Len(t, tables, len(expected.Storage.Tables))
@@ -195,6 +200,37 @@ func TestCorpusLoad(t *testing.T) {
 					}
 				}
 			}
+			t.Run("roundtrip", func(t *testing.T) {
+				if filepath.Base(file) == "keyless.sql" {
+					t.Skip("Pending ADR-0019 declaration decision: validation still requires a primary key")
+				}
+				source, err := introspect.GenerateChameleonSchema(tables)
+				require.NoError(t, err)
+				again, err := introspect.ReadCatalog(ctx, conn)
+				require.NoError(t, err)
+				second, err := introspect.GenerateChameleonSchema(again)
+				require.NoError(t, err)
+				require.Equal(t, source, second)
+				compareObserved(t, source, doc.Storage)
+				if filepath.Base(file) == "reserved.sql" {
+					renamed := strings.Replace(source, "user: User via", "buyer: User via", 1)
+					a, err := ffi.SchemaDigest(source)
+					require.NoError(t, err)
+					b, err := ffi.SchemaDigest(renamed)
+					require.NoError(t, err)
+					require.NotEqual(t, a, b)
+					compareObserved(t, renamed, doc.Storage)
+				}
+			})
 		})
 	}
+}
+
+func compareObserved(t *testing.T, source string, storage introspect.Storage) {
+	t.Helper()
+	request, err := json.Marshal(map[string]any{"source": source, "storage": storage})
+	require.NoError(t, err)
+	diff, err := ffi.DiffObserved(string(request))
+	require.NoError(t, err, source)
+	require.Empty(t, diff, source)
 }

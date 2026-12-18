@@ -56,17 +56,17 @@ func TestIntrospectGetAllTablesAndGenerateSchema(t *testing.T) {
 		t.Fatalf("GenerateChameleonSchema failed: %v", err)
 	}
 
-	// toEntityName() singularizes table names: users -> User, orders -> Order
-	if !strings.Contains(schema, "entity User {") {
+	// Exact naming keeps the plural suffix of each table.
+	if !strings.Contains(schema, "entity Users {") {
 		t.Fatalf("expected User entity in generated schema, got:\n%s", schema)
 	}
-	if !strings.Contains(schema, "entity Order {") {
+	if !strings.Contains(schema, "entity Orders {") {
 		t.Fatalf("expected Order entity in generated schema, got:\n%s", schema)
 	}
-	if !strings.Contains(schema, "entity OrderItem {") {
+	if !strings.Contains(schema, "entity OrderItems {") {
 		t.Fatalf("expected OrderItem entity in generated schema, got:\n%s", schema)
 	}
-	if !strings.Contains(schema, "entity Post {") {
+	if !strings.Contains(schema, "entity Posts {") {
 		t.Fatalf("expected Post entity in generated schema, got:\n%s", schema)
 	}
 }

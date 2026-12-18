@@ -158,8 +158,7 @@ fn rejected_schemas_fail_with_the_declared_error() {
 /// `roundtrip/introspected.cham` is written and checked by the Go integration
 /// test `TestCanonicalRoundTrip`, which runs S against a real database. This
 /// test compares the two canonical storage sections and checks the list of
-/// differences against `roundtrip/differences.txt`. Each line there is
-/// explained in `docs/spikes/e1-12-canonical-digest.md`.
+/// differences against `roundtrip/differences.txt`, now empty.
 #[test]
 fn roundtrip_differences_are_the_documented_ones() {
     let dir = data_dir().join("roundtrip");
@@ -171,13 +170,11 @@ fn roundtrip_differences_are_the_documented_ones() {
         .collect();
     check_golden(&dir.join("differences.txt"), &lines.join("\n"));
 
-    // Table names survive the round trip; nothing appears or disappears.
-    assert!(lines.iter().all(|l| l.contains('.')), "{:?}", lines);
+    assert!(lines.is_empty(), "{:?}", lines);
 }
 
 /// Canonical form that a hand-written table gets through the introspection ->
-/// `.cham` path (`roundtrip/foreign.sql`). Recorded as evidence of what that
-/// path loses; `docs/spikes/e1-12-canonical-digest.md` explains each loss. Not desired behaviour.
+/// `.cham` path (`roundtrip/foreign.sql`). The DSL suggests types for review.
 #[test]
 fn foreign_table_canonical_form_is_recorded() {
     let dir = data_dir().join("roundtrip");
@@ -187,11 +184,11 @@ fn foreign_table_canonical_form_is_recorded() {
         &observed.to_canonical_json(),
     );
 
-    // The composite UNIQUE (code, day) comes back as two single-column keys.
+    // The composite UNIQUE (code, day) retains both columns in order.
     let table = &observed.storage.tables[0];
     assert_eq!(
         table.unique,
-        vec![vec!["code".to_string()], vec!["day".to_string()]]
+        vec![vec!["code".to_string(), "day".to_string()]]
     );
 }
 

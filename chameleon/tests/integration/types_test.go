@@ -324,9 +324,6 @@ CREATE TABLE legacy_readings (
 		"legacy_readings.taken_at": introspect.NoteWarning,
 		"legacy_readings.payload":  introspect.NoteWarning,
 		"legacy_readings.blob":     introspect.NoteUnmapped,
-		// [date] and [json] are arrays, which introspect does not map yet.
-		"samples.days": introspect.NoteUnmapped,
-		"samples.docs": introspect.NoteUnmapped,
 	}, got)
 
 	p := &cliProject{t: t, dir: t.TempDir(), dbURL: testConfig().ConnectionString()}
@@ -336,7 +333,7 @@ CREATE TABLE legacy_readings (
 	require.True(t, ok, "data.unmapped is an array: %v", env.Data)
 	warnings, ok := env.Data["warnings"].([]interface{})
 	require.True(t, ok, "data.warnings is an array: %v", env.Data)
-	require.GreaterOrEqual(t, len(unmapped), 3)
+	require.Len(t, unmapped, 1)
 	require.GreaterOrEqual(t, len(warnings), 3)
 	first := unmapped[0].(map[string]interface{})
 	for _, key := range []string{"table", "column", "sql_type", "dsl_type", "kind", "message"} {

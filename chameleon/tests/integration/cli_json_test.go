@@ -537,7 +537,7 @@ func TestCLIIntrospectJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(content), "entity User {") {
+	if !strings.Contains(string(content), "entity Users {") {
 		t.Fatalf("generated schema has no User entity:\n%s", content)
 	}
 
