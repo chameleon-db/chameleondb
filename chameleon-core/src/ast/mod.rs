@@ -205,6 +205,18 @@ impl Schema {
         self.entities.iter().find(|e| e.name == name)
     }
 
+    /// Ordered physical primary key. An empty key means the entity is keyless.
+    pub fn primary_key(&self, name: &str) -> Option<Vec<String>> {
+        let entity = self.get_entity(name)?;
+        Some(
+            entity
+                .primary_fields()
+                .iter()
+                .map(|field| crate::canonical::vocabulary::column_name(entity, field))
+                .collect(),
+        )
+    }
+
     pub fn get_entity_mut(&mut self, name: &str) -> Option<&mut Entity> {
         self.entities.iter_mut().find(|e| e.name == name)
     }

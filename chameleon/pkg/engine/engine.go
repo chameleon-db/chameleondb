@@ -115,6 +115,7 @@ func (e *Engine) loadSchemaFromString(input string) (*Schema, error) {
 	if err := json.Unmarshal([]byte(schemaJSON), &schema); err != nil {
 		return nil, fmt.Errorf("failed to deserialize schema: %w", err)
 	}
+	schema.runtime, schema.runtimeErr = schema.runtimeEntities()
 	e.schema = &schema
 	return &schema, nil
 }
@@ -240,13 +241,32 @@ func (e *Engine) Insert(entity string) InsertMutation {
 	return mutation
 }
 
+// Get returns the row identified by a scalar or a complete logical Key.
+func (e *Engine) Get(ctx context.Context, entity string, key any) (Row, error) {
+	result, err := e.Query(entity).FilterKey(key).Execute(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(result.Rows) == 0 {
+		return nil, &NotFoundError{Entity: entity, ID: key}
+	}
+	return result.Rows[0], nil
+}
+
 // Update starts a new UPDATE mutation
-func (e *Engine) Update(entity string) UpdateMutation {
+func (e *Engine) Update(entity string, key ...any) UpdateMutation {
+	tuple, err := e.schema.MutationKey(entity, key...)
+	if err != nil {
+		return newInvalidUpdateMutation(err)
+	}
 	factory, err := e.runtimeMutationFactory()
 	if err != nil {
 		return newInvalidUpdateMutation(err)
 	}
 	mutation := factory.NewUpdate(entity, e.schema, e.connector)
+	for i, name := range tuple.Fields {
+		mutation = mutation.Filter(name, "eq", tuple.Values[i])
+	}
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
 		setter.SetDebugContext(e.Debug)
 	}
@@ -254,12 +274,19 @@ func (e *Engine) Update(entity string) UpdateMutation {
 }
 
 // Delete starts a new DELETE mutation
-func (e *Engine) Delete(entity string) DeleteMutation {
+func (e *Engine) Delete(entity string, key ...any) DeleteMutation {
+	tuple, err := e.schema.MutationKey(entity, key...)
+	if err != nil {
+		return newInvalidDeleteMutation(err)
+	}
 	factory, err := e.runtimeMutationFactory()
 	if err != nil {
 		return newInvalidDeleteMutation(err)
 	}
 	mutation := factory.NewDelete(entity, e.schema, e.connector)
+	for i, name := range tuple.Fields {
+		mutation = mutation.Filter(name, "eq", tuple.Values[i])
+	}
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
 		setter.SetDebugContext(e.Debug)
 	}

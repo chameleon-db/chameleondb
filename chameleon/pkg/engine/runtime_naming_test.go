@@ -10,10 +10,10 @@ import (
 )
 
 func TestRuntimeNaming(t *testing.T) {
-	for _, tc := range []struct{ construct, path, source string }{
-		{"naming exact", "Product", "naming exact; entity Product { id: int primary, }"},
-		{"@table", "Product", `@table("Inventory") entity Product { id: int primary, }`},
-		{"@column", "Item.code", `entity Product { id: int primary, } entity Item { id: int primary @column("ID"), code: string @column("SKU"), }`},
+	for _, tc := range []struct{ construct, want, source string }{
+		{"naming exact", `"product"`, "naming exact; entity Product { id: int primary, }"},
+		{"@table", `"Inventory"`, `@table("Inventory") entity Product { id: int primary, }`},
+		{"@column", `"SKU"`, `entity Product { id: int primary, } entity Item { id: int primary @column("ID"), code: string @column("SKU"), }`},
 	} {
 		t.Run(tc.construct, func(t *testing.T) {
 			e := NewEngineForCLI()
@@ -23,14 +23,6 @@ func TestRuntimeNaming(t *testing.T) {
 			if digest, err := ffi.SchemaDigest(tc.source); err != nil || !strings.HasPrefix(digest, "chm2:") {
 				t.Fatalf("digest: %q, %v", digest, err)
 			}
-			check := func(err error) {
-				t.Helper()
-				for _, part := range []string{"current ChameleonDB runtime limitation", tc.construct, tc.path, "planned for a later v1.5 stage"} {
-					if err == nil || !strings.Contains(err.Error(), part) {
-						t.Fatalf("expected %q in %v", part, err)
-					}
-				}
-			}
 			project := initProject(t)
 			path := filepath.Join(project, defaultMergedSchemaPath)
 			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -39,24 +31,20 @@ func TestRuntimeNaming(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.source), 0600); err != nil {
 				t.Fatal(err)
 			}
-			_, err := NewEngineAt(project)
-			check(err)
-			q := e.Query("Product")
-			sql, err := q.ToSQL()
-			check(err)
-			if sql != nil {
-				t.Fatal("unexpected SQL")
+			loaded, err := NewEngineAt(project)
+			if err != nil {
+				t.Fatal(err)
 			}
-			_, err = q.Execute(t.Context())
-			check(err)
-			_, err = NewExecutor(nil).Execute(t.Context(), q, &GeneratedSQL{})
-			check(err)
-			_, err = e.Insert("Product").Set("id", 1).Execute(t.Context())
-			check(err)
-			_, err = e.Update("Product").Filter("id", "eq", 1).Execute(t.Context())
-			check(err)
-			_, err = e.Delete("Product").Filter("id", "eq", 1).Execute(t.Context())
-			check(err)
+			name := "Product"
+			if tc.construct == "@column" {
+				name = "Item"
+			}
+			for _, eng := range []*Engine{e, loaded} {
+				sql, err := eng.Query(name).ToSQL()
+				if err != nil || !strings.Contains(sql.MainQuery, tc.want) {
+					t.Fatalf("unexpected query %v: %v", sql, err)
+				}
+			}
 		})
 	}
 }

@@ -1161,11 +1161,14 @@ WHERE ("Number", "tenant") IN (SELECT "Código", "tenant" FROM "item" WHERE "id"
     }
 
     #[test]
-    fn composite_parent_batching_waits_for_runtime_identity() {
+    fn composite_parent_batching_uses_relation_order() {
         let schema=parse_schema("entity Parent {a:int,b:int,primary (a,b); items:[Item] via (x,y),} entity Item {id:int primary,x:int,y:int,}").unwrap();
-        assert_eq!(
-            generate_sql(&Query::new("Parent").include("items"), &schema),
-            Err(SqlGenError::UnsupportedParentKey("Parent".into()))
-        );
+        let plan = generate_sql(&Query::new("Parent").include("items"), &schema).unwrap();
+        assert_eq!(plan.eager_batches[0].fields, ["a", "b"]);
+        assert_eq!(plan.eager_batches[0].target, "Item");
+        assert!(plan.eager_queries[0]
+            .1
+            .ends_with(r#"WHERE ("x", "y") IN (($1, $2))"#));
+        assert_eq!(plan.eager_params[0].len(), 2);
     }
 }

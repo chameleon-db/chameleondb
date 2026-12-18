@@ -603,6 +603,42 @@ unsafe fn string_call(
     }
 }
 
+/// Resolve physical names and ordered key columns for a parsed schema.
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_runtime_schema(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |raw| {
+        use crate::canonical::vocabulary::{column_name, table_name};
+        use std::collections::BTreeMap;
+        let schema: Schema = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        let mut result = BTreeMap::new();
+        for entity in &schema.entities {
+            let table = table_name(entity, schema.naming);
+            let fields: BTreeMap<_, _> = entity
+                .fields
+                .keys()
+                .map(|name| (name, column_name(entity, name)))
+                .collect();
+            let key = schema.primary_key(&entity.name).ok_or("unknown entity")?;
+            if result
+                .insert(
+                    &entity.name,
+                    serde_json::json!({"table":table,"columns":fields,"primary":key}),
+                )
+                .is_some()
+            {
+                return Err(format!("duplicate entity {}", entity.name));
+            }
+        }
+        serde_json::to_string(&result).map_err(|e| e.to_string())
+    })
+}
+
 /// Render one physical identifier, preserving case (ADR-0017).
 ///
 /// # Safety
@@ -862,6 +898,26 @@ mod tests {
             assert!(!out.is_null());
             assert!(stale.is_null());
             chameleon_free_string(out);
+        }
+    }
+
+    #[test]
+    fn runtime_schema_keys() {
+        let raw = schema_json(
+            r#"naming exact; entity Pair { a:int, b:int @column("B"), primary (b,a); } entity Log { msg:string, }"#,
+        );
+        unsafe {
+            let mut err = ptr::null_mut();
+            let value = take_json(chameleon_runtime_schema(raw.as_ptr(), &mut err));
+            assert!(err.is_null());
+            assert_eq!(value["Pair"]["primary"], serde_json::json!(["B", "a"]));
+            assert_eq!(value["Log"]["primary"], serde_json::json!([]));
+            assert_eq!(value["Pair"]["table"], "pair");
+            for input in [ptr::null(), c"{}".as_ptr()] {
+                assert!(chameleon_runtime_schema(input, &mut err).is_null());
+                assert!(!err.is_null());
+                chameleon_free_string(err);
+            }
         }
     }
 

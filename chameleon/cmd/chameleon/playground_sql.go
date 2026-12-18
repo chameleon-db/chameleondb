@@ -29,6 +29,7 @@ type playgroundSQLRequest struct {
 }
 
 type playgroundSQLMutation struct {
+	Key     any                           `json:"key,omitempty"`
 	Type    string                        `json:"type"`
 	Entity  string                        `json:"entity"`
 	Set     map[string]interface{}        `json:"set,omitempty"`
@@ -70,7 +71,7 @@ Payload format:
       "filters": [],
       "includes": [],
       "order_by": [],
-      "select_fields": ["id", "name"]
+      "select_fields": ["name"]
     }
   }
 
@@ -281,6 +282,9 @@ func processPlaygroundSQL(input []byte) playgroundSQLResponse {
 	}
 
 	query := normalizePlaygroundQuery(*request.Query)
+	if err := query.ResolveKey(eng.GetSchema()); err != nil {
+		return playgroundSQLResponse{Error: &playgroundSQLError{Stage: "query_compilation", Message: err.Error()}}
+	}
 
 	queryJSON, err := json.Marshal(query)
 	if err != nil {
@@ -513,13 +517,32 @@ func buildMutationSQL(schema *engine.Schema, mutation *playgroundSQLMutation) (s
 	}
 
 	mutationType := strings.ToLower(strings.TrimSpace(mutation.Type))
+	meta, err := schema.RuntimeEntity(entity.Name)
+	if err != nil {
+		return "", nil, err
+	}
+	if mutation.Key != nil {
+		if mutationType == "insert" {
+			return "", nil, fmt.Errorf("insert keys belong in mutation.set")
+		}
+		tuple, err := schema.KeyTuple(entity.Name, mutation.Key)
+		if err != nil {
+			return "", nil, err
+		}
+		copy := *mutation
+		copy.Filters = append([]playgroundSQLMutationFilter(nil), mutation.Filters...)
+		for i, name := range tuple.Fields {
+			copy.Filters = append(copy.Filters, playgroundSQLMutationFilter{Field: name, Op: "eq", Value: tuple.Values[i]})
+		}
+		mutation = &copy
+	}
 	switch mutationType {
 	case "insert":
-		return buildInsertSQL(entity, mutation)
+		return buildInsertSQL(entity, meta, mutation)
 	case "update":
-		return buildUpdateSQL(entity, mutation)
+		return buildUpdateSQL(entity, meta, mutation)
 	case "delete":
-		return buildDeleteSQL(entity, mutation)
+		return buildDeleteSQL(entity, meta, mutation)
 	default:
 		return "", nil, fmt.Errorf("unsupported mutation.type '%s': use insert, update or delete", mutation.Type)
 	}
@@ -542,7 +565,7 @@ func newPlaygroundParam(value interface{}) engine.SQLParam {
 	return engine.NewSQLParam(value)
 }
 
-func buildInsertSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (string, []engine.SQLParam, error) {
+func buildInsertSQL(entity *engine.Entity, meta *engine.RuntimeEntity, mutation *playgroundSQLMutation) (string, []engine.SQLParam, error) {
 	if len(mutation.Set) == 0 {
 		return "", nil, fmt.Errorf("insert requires non-empty mutation.set")
 	}
@@ -557,7 +580,7 @@ func buildInsertSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		if !ok {
 			return "", nil, fmt.Errorf("field '%s' not found in entity %s", key, entity.Name)
 		}
-		column, err := engine.QuoteIdent(fieldName)
+		column, err := meta.QuoteColumn(fieldName)
 		if err != nil {
 			return "", nil, err
 		}
@@ -565,14 +588,14 @@ func buildInsertSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		values = append(values, params.add(mutation.Set[key]))
 	}
 
-	table, err := playgroundTableName(entity)
+	table, err := engine.QuoteIdent(meta.Table)
 	if err != nil {
 		return "", nil, err
 	}
 	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s);", table, strings.Join(columns, ", "), strings.Join(values, ", ")), params, nil
 }
 
-func buildUpdateSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (string, []engine.SQLParam, error) {
+func buildUpdateSQL(entity *engine.Entity, meta *engine.RuntimeEntity, mutation *playgroundSQLMutation) (string, []engine.SQLParam, error) {
 	if len(mutation.Set) == 0 {
 		return "", nil, fmt.Errorf("update requires non-empty mutation.set")
 	}
@@ -585,19 +608,22 @@ func buildUpdateSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 		if !ok {
 			return "", nil, fmt.Errorf("field '%s' not found in entity %s", key, entity.Name)
 		}
-		column, err := engine.QuoteIdent(fieldName)
+		if meta.IsPrimary(fieldName) {
+			return "", nil, fmt.Errorf("primary keys cannot be updated")
+		}
+		column, err := meta.QuoteColumn(fieldName)
 		if err != nil {
 			return "", nil, err
 		}
 		setClauses = append(setClauses, fmt.Sprintf("%s = %s", column, params.add(mutation.Set[key])))
 	}
 
-	whereClauses, err := buildWhereClauses(entity, mutation.Filters, &params)
+	whereClauses, err := buildWhereClauses(entity, meta, mutation.Filters, &params)
 	if err != nil {
 		return "", nil, err
 	}
 
-	table, err := playgroundTableName(entity)
+	table, err := engine.QuoteIdent(meta.Table)
 	if err != nil {
 		return "", nil, err
 	}
@@ -609,14 +635,14 @@ func buildUpdateSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 	return sql, params, nil
 }
 
-func buildDeleteSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (string, []engine.SQLParam, error) {
+func buildDeleteSQL(entity *engine.Entity, meta *engine.RuntimeEntity, mutation *playgroundSQLMutation) (string, []engine.SQLParam, error) {
 	var params playgroundParams
-	whereClauses, err := buildWhereClauses(entity, mutation.Filters, &params)
+	whereClauses, err := buildWhereClauses(entity, meta, mutation.Filters, &params)
 	if err != nil {
 		return "", nil, err
 	}
 
-	table, err := playgroundTableName(entity)
+	table, err := engine.QuoteIdent(meta.Table)
 	if err != nil {
 		return "", nil, err
 	}
@@ -628,7 +654,11 @@ func buildDeleteSQL(entity *engine.Entity, mutation *playgroundSQLMutation) (str
 	return sql, params, nil
 }
 
-func buildWhereClauses(entity *engine.Entity, filters []playgroundSQLMutationFilter, params *playgroundParams) ([]string, error) {
+func buildWhereClauses(entity *engine.Entity, meta *engine.RuntimeEntity, filters []playgroundSQLMutationFilter, params *playgroundParams) ([]string, error) {
+	if len(filters) == 0 {
+		return nil, fmt.Errorf("update and delete require filters or a key")
+	}
+	equality := map[string]any{}
 	clauses := make([]string, 0, len(filters))
 	for _, filter := range filters {
 		fieldName, ok := resolveFieldName(entity, filter.Field)
@@ -641,14 +671,17 @@ func buildWhereClauses(entity *engine.Entity, filters []playgroundSQLMutationFil
 			return nil, err
 		}
 
-		column, err := engine.QuoteIdent(fieldName)
+		column, err := meta.QuoteColumn(fieldName)
 		if err != nil {
 			return nil, err
+		}
+		if sqlOp == "=" {
+			equality[fieldName] = filter.Value
 		}
 		clauses = append(clauses, fmt.Sprintf("%s %s %s", column, sqlOp, params.add(filter.Value)))
 	}
 
-	return clauses, nil
+	return clauses, meta.CheckKeyFilters(equality)
 }
 
 func mutationSQLOperator(op string) (string, error) {
@@ -734,19 +767,4 @@ func toSnakeCase(input string) string {
 	}
 
 	return strings.ToLower(b.String())
-}
-
-// playgroundTableName returns the table name of an entity under the one
-// naming rule, implemented in the Rust core (ffi.EntityToTable, E1-17), and
-// checks that it is a valid identifier.
-func playgroundTableName(entity *engine.Entity) (string, error) {
-	table, err := ffi.EntityToTable(entity.Name)
-	if err != nil {
-		return "", fmt.Errorf("invalid table name for entity %s: %w", entity.Name, err)
-	}
-	quoted, err := engine.QuoteIdent(table)
-	if err != nil {
-		return "", fmt.Errorf("invalid table name for entity %s", entity.Name)
-	}
-	return quoted, nil
 }

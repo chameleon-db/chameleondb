@@ -172,7 +172,7 @@ On the v1.5 development branch, `chameleon init` writes `naming plural;` in the 
 
 `naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names preserve field spelling too. Physical names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
 
-**Development scope.** Use `chameleon validate` to check these declarations. On the v1.5 branch, `migrate` generates quoted PostgreSQL identifiers and supports these declarations. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
+On the v1.5 branch, `migrate`, the Go runtime and `playground-sql` use the same physical names. Use logical names when specifying entities, fields, relations and keys. For example, `displayName` mapped to `@column("displayname")` is returned under `displayName`.
 
 The default table naming rule in `chameleon-core/src/sql/naming.rs` has two steps.
 
@@ -224,11 +224,25 @@ A matching has-many declaration on the parent and belongs-to declaration on the 
 
 Validation accepts self-references and cycles. With immediate, non-nullable foreign keys in both directions, inserting the first pair of rows can fail even when the schema is valid.
 
+## Row identity on the v1.5 development branch
+
+Use a scalar for a single primary field, even when it has a name other than `id`. For `primary (tenant, code);`, supply both logical fields. The order of entries in a Go map does not matter.
+
+```go
+key := engine.Key{"tenant": 7, "code": "A"}
+row, err := db.Get(ctx, "Parent", key)
+```
+
+- Use `db.Query("Parent").FilterKey(key).Include("entries").Execute(ctx)` to load related rows. A relation follows its declared column pairs, which may reference a different unique key. The executor binds one value per placeholder. Selecting fewer fields keeps the extra fields used for matching out of the returned projection.
+- Use `db.Update("Parent", key).Set("label", "new").Execute(ctx)` or `db.Delete("Parent", key).Execute(ctx)`. An equality filter on part of a composite primary key is rejected for writes. Ordinary filters on other fields can still affect multiple rows.
+- `InsertResult.ID` contains the scalar or an `engine.Key` for a composite primary key. An existing table without a primary key can be queried using the runtime schema loader. It has no row identity for `Get`, `FilterKey` or keyed writes. Validation and migration of declared schemas still require a primary key.
+- In `playground-sql`, provide `query.key` or `mutation.key` (update or delete). A composite key is a JSON object such as `{"tenant":7,"code":"A"}`. Put insert values in `mutation.set`. The preview shows a single parent array parameter for a single primary field or a sample tuple for a composite parent. The runtime expands batches from the actual parent rows.
+
 ## Create-only migrations on the v1.5 development branch
 
 Review `chameleon migrate --dry-run` before upgrading from v1.4. Migrations leave existing tables unchanged.
 
-- v1.5 quotes identifiers and preserves their case. PostgreSQL folded an unquoted v1.4 column like `displayName` to `displayname`. A query for `"displayName"` now fails on that table. Lowercase snake_case columns are unaffected. Rename the column or map the field with `@column("displayname")`. The runtime restriction on overrides described above still applies until S4.
+- v1.5 quotes identifiers and preserves their case. PostgreSQL folded an unquoted v1.4 column like `displayName` to `displayname`. A query for `"displayName"` now fails on that table. Lowercase snake_case columns are unaffected. Rename the column or map the field with `@column("displayname")`.
 - The new plurals for endings `x`, `z`, `ch`, `sh` and the dictionary entries `Quiz` and `Buzz` can change table names. When the name changes, `migrate` creates a new empty table next to the old one. Your data stays in the old table. Rename it first or keep its name with `@table`.
 
 With `--json` (schema version 1), `data.sql` is a single string when a plan is generated. It contains either an ordered list of standalone `CREATE TABLE IF NOT EXISTS` statements or one PostgreSQL `DO` block. Run the statements in order and keep any block intact. There is no `data.statements` array. The optional `data.differences` array contains the message text of PostgreSQL notices with code `CH001` during apply. It is omitted on dry runs and when there are no such notices.

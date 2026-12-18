@@ -12,6 +12,10 @@ help: ## Show this help
 build: ## Build the Rust core and the CLI (chameleon/bin/chameleon)
 	$(MAKE) -C chameleon build
 
+.PHONY: coverage-go
+coverage-go: ## Generate Go unit and integration profiles as in CI (PostgreSQL 16)
+	$(MAKE) -C chameleon coverage-go
+
 test: test-core test-go ## Unit tests: Rust core and Go runtime
 
 test-core: ## Rust core tests (cargo test)
@@ -28,6 +32,10 @@ test-integration: ## Go integration tests (Docker Compose or TEST_DB_EXTERNAL=1)
 
 test-all: test-core ## Rust tests plus all Go tests, integration included
 	$(MAKE) -C chameleon test-all
+
+.PHONY: check-runtime-identity
+check-runtime-identity: ## Check for hard-coded row identity (ADR-0019)
+	bash scripts/check-runtime-identity.sh
 
 sanity: ## Run what PR CI runs, offline: clippy, rustfmt, tests, gofmt, go vet (no Docker)
 	./scripts/sanity.sh

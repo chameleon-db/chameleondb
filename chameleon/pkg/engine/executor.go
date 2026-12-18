@@ -3,9 +3,12 @@ package engine
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -27,81 +30,84 @@ func (ex *Executor) Execute(ctx context.Context, qb *QueryBuilder, generated *Ge
 	if err := qb.engine.schema.CheckRuntimeNaming(); err != nil {
 		return nil, err
 	}
-	if !ex.connector.IsConnected() {
+	if ex.connector == nil || !ex.connector.IsConnected() {
 		return nil, fmt.Errorf("not connected to database")
 	}
 
 	debugCtx := qb.getDebugContext()
 
 	// Create identity map for this query.
-	identityMap := NewIdentityMap()
+	identityMap := NewIdentityMapForSchema(qb.engine.schema)
+	root, err := identityMap.schema.RuntimeEntity(qb.query.Entity)
+	if err != nil {
+		return nil, err
+	}
 
 	// Execute main query
 	mainArgs, err := bindArgs(generated.MainParams, nil)
 	if err != nil {
 		return nil, fmt.Errorf("main query failed: %w", err)
 	}
-	mainRows, err := ex.executeQuery(ctx, generated.MainQuery, mainArgs...)
+	mainRows, err := ex.executeQuery(ctx, generated.executionSQL(), mainArgs...)
 	if err != nil {
 		return nil, fmt.Errorf("main query failed: %w", err)
 	}
 
-	// Deduplicate main rows.
-	mainRows = identityMap.Deduplicate(qb.query.Entity, mainRows)
-
-	// Execute eager queries
-	relations := make(map[string][]Row)
-	relationIDs := map[string][]interface{}{
-		"": extractIDs(mainRows, "id"),
+	for i, row := range mainRows {
+		mainRows[i] = root.LogicalRow(row)
 	}
-
+	// A projection must not replace a full row reached by a self-reference.
+	if len(qb.query.SelectFields) == 0 {
+		mainRows = identityMap.Deduplicate(qb.query.Entity, mainRows)
+	}
+	relations := make(map[string][]Row)
 	for i, eager := range generated.EagerQueries {
-		if len(eager) < 2 {
+		if len(eager) != 2 || i >= len(generated.EagerBatches) {
 			return nil, fmt.Errorf("invalid eager query format")
 		}
-
-		relName := eager[0]
-		relSQL := eager[1]
-
-		parentIDs := relationIDs[""]
-		if parentPath, ok := relationParentPath(relName); ok {
-			if ids, found := relationIDs[parentPath]; found {
-				parentIDs = ids
+		path := eager[0]
+		batch := generated.EagerBatches[i]
+		meta, err := identityMap.schema.RuntimeEntity(batch.Target)
+		if err != nil {
+			return nil, err
+		}
+		parents := mainRows
+		if parent, ok := relationParentPath(path); ok {
+			parents = relations[parent]
+		}
+		start := time.Now()
+		plans, err := batch.bind(parents, maxBindParams)
+		if err != nil {
+			return nil, fmt.Errorf("include %s: %w", path, err)
+		}
+		var rows []Row
+		for _, plan := range plans {
+			debugCtx.LogEagerSQL(path, plan.sql, nil)
+			part, err := ex.executeQuery(ctx, plan.sql, plan.args...)
+			if err != nil {
+				return nil, fmt.Errorf("eager query '%s' failed: %w", path, err)
+			}
+			for _, row := range part {
+				rows = append(rows, meta.LogicalRow(row))
 			}
 		}
-
-		if i >= len(generated.EagerParams) {
-			return nil, fmt.Errorf("eager query '%s' failed: missing parameters", relName)
-		}
-
-		// Parent ids are bound as an array parameter.
-		args, err := bindArgs(generated.EagerParams[i], parentIDs)
-		if err != nil {
-			return nil, fmt.Errorf("eager query '%s' failed: %w", relName, err)
-		}
-
-		debugCtx.LogEagerSQL(relName, relSQL, generated.EagerParams[i])
-
-		eagerStart := time.Now()
-		eagerRows, err := ex.executeQuery(ctx, relSQL, args...)
-		if err == nil {
-			debugCtx.LogEagerTrace(relName, time.Since(eagerStart), len(eagerRows))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("eager query '%s' failed: %w", relName, err)
-		}
-
-		// Deduplicate eager rows.
-		entityName := inferEntityNameFromRelation(relName)
-		eagerRows = identityMap.Deduplicate(entityName, eagerRows)
-
-		relations[relName] = eagerRows
-		if leaf := relationLeafName(relName); leaf != relName {
+		rows = identityMap.Deduplicate(batch.Target, rows)
+		debugCtx.LogEagerTrace(path, time.Since(start), len(rows))
+		relations[path] = rows
+		if leaf := relationLeafName(path); leaf != path {
 			if _, exists := relations[leaf]; !exists {
-				relations[leaf] = eagerRows
+				relations[leaf] = rows
 			}
 		}
-		relationIDs[relName] = extractIDs(eagerRows, "id")
+	}
+	if len(qb.query.SelectFields) > 0 && len(generated.EagerBatches) > 0 {
+		for _, row := range mainRows {
+			for name := range row {
+				if !slices.Contains(qb.query.SelectFields, name) {
+					delete(row, name)
+				}
+			}
+		}
 	}
 
 	return &QueryResult{
@@ -111,30 +117,87 @@ func (ex *Executor) Execute(ctx context.Context, qb *QueryBuilder, generated *Ge
 	}, nil
 }
 
-// inferEntityNameFromRelation infers entity name from relation name.
-// Example: "posts" -> "Post", "orderItems" -> "OrderItem".
-func inferEntityNameFromRelation(relName string) string {
-	if relName == "" {
-		return relName
-	}
+// PostgreSQL extended query protocol uses a 16-bit parameter count.
+const maxBindParams = 65535
 
-	segment := relName
-	if idx := strings.LastIndex(relName, "."); idx >= 0 && idx+1 < len(relName) {
-		segment = relName[idx+1:]
-	}
+type boundBatch struct {
+	sql  string
+	args []any
+}
 
-	// Remove trailing 's' if present.
-	singular := segment
-	if strings.HasSuffix(segment, "s") && len(segment) > 1 {
-		singular = segment[:len(segment)-1]
+// bind builds an IN list of complete relation tuples. Values are separate
+// pgx arguments. NULL foreign keys do not participate in equality joins.
+func (batch EagerBatch) bind(rows []Row, limit int) ([]boundBatch, error) {
+	if len(batch.Fields) == 0 || len(batch.Fields) > limit || batch.Prefix == "" {
+		return nil, fmt.Errorf("invalid batch plan")
 	}
-
-	// Capitalize first letter.
-	if len(singular) > 0 {
-		return strings.ToUpper(singular[:1]) + singular[1:]
+	var sql strings.Builder
+	sql.WriteString(batch.Prefix)
+	var args []any
+	var plans []boundBatch
+	flush := func() {
+		sql.WriteByte(')')
+		plans = append(plans, boundBatch{sql.String(), args})
+		sql.Reset()
+		sql.WriteString(batch.Prefix)
+		args = nil
 	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		tuple := KeyTuple{Fields: batch.Fields}
+		for _, field := range batch.Fields {
+			value, ok := row[field]
+			if !ok {
+				return nil, fmt.Errorf("missing relation field %s", field)
+			}
+			if value == nil {
+				break
+			}
+			tuple.Values = append(tuple.Values, value)
+		}
+		if len(tuple.Values) != len(batch.Fields) {
+			continue
+		}
+		if key := tuple.String(); key != "" {
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+		}
+		if len(args)+len(tuple.Values) > limit {
+			flush()
+		}
+		if len(args) > 0 {
+			sql.WriteByte(',')
+		}
+		sql.WriteByte('(')
+		for i, value := range tuple.Values {
+			if i > 0 {
+				sql.WriteByte(',')
+			}
+			args = append(args, value)
+			sql.WriteByte('$')
+			sql.WriteString(strconv.Itoa(len(args)))
+		}
+		sql.WriteByte(')')
+	}
+	if len(args) > 0 {
+		flush()
+	}
+	return plans, nil
+}
 
-	return singular
+func (g *GeneratedSQL) executionSQL() string {
+	if g.ExecutionQuery != "" {
+		return g.ExecutionQuery
+	}
+	return g.MainQuery
+}
+
+// Only for schema-free callers. Execution uses the declared target.
+func inferEntityNameFromRelation(path string) string {
+	name, _ := ffi.TableToEntity(relationLeafName(path))
+	return name
 }
 
 func relationParentPath(relName string) (string, bool) {

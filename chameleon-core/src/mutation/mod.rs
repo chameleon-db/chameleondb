@@ -44,6 +44,23 @@ pub fn generate_mutation_sql(mutation: &Value, schema: &Schema) -> Value {
         None => return error_response(&format!("Entity '{}' not found in schema", entity_name)),
     };
 
+    if matches!(mutation_type, "update" | "delete") {
+        if let Some(filters) = mutation.get("filters").and_then(Value::as_object) {
+            let fields = entity.primary_fields();
+            if fields.len() > 1
+                && fields.iter().any(|f| filters.contains_key(f))
+                && !fields
+                    .iter()
+                    .all(|f| filters.get(f).is_some_and(|v| !v.is_null()))
+            {
+                return error_response(&format!(
+                    "{} requires a complete primary key ({})",
+                    entity.name,
+                    fields.join(", ")
+                ));
+            }
+        }
+    }
     match mutation_type {
         "insert" => generate_insert_sql(mutation, entity, schema.naming),
         "update" => generate_update_sql(mutation, entity, schema.naming),
@@ -121,12 +138,9 @@ fn generate_update_sql(
         Ok(q) => q,
         Err(e) => return error_response(&e),
     };
-    for (field_name, _) in &quoted_fields {
-        if let Some(field) = entity.fields.get(field_name) {
-            if field.primary_key {
-                return error_response("Cannot update primary key");
-            }
-        }
+    let primary = entity.primary_fields();
+    if quoted_fields.iter().any(|(name, _)| primary.contains(name)) {
+        return error_response("Cannot update primary key");
     }
 
     let quoted_filters = match quoted_keys(entity, filters) {
