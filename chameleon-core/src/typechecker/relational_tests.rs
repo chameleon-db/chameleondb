@@ -1,10 +1,14 @@
 use crate::canonical::{canonicalize, canonicalize_source, CanonicalSchema};
 use crate::{generate_migration, parse_schema, type_check};
 
+#[path = "../../tests/support/ddl_safety.rs"]
+mod ddl_safety;
+
 fn checked(source: &str) -> CanonicalSchema {
     let schema = parse_schema(source).unwrap();
     let result = type_check(&schema);
     assert!(result.is_valid(), "{source}: {}", result.error_report());
+    ddl_safety::assert_create_only(&generate_migration(&schema).unwrap().sql);
     canonicalize(&schema).unwrap()
 }
 

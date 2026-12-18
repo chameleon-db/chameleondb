@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
@@ -59,6 +60,9 @@ func TestDDLPreviewAndApply(t *testing.T) {
 			var notices []string
 			c := ddlConnection(t, &notices)
 			preview := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0)
+			require.Equal(t, 1, preview.SchemaVersion)
+			require.NotContains(t, preview.Data, "statements")
+			require.NotContains(t, preview.Data, "differences")
 			sql := preview.Data["sql"].(string)
 			require.Empty(t, ddlKeys(t, c))
 			applied := applyDDL(t, p)
@@ -117,20 +121,26 @@ func TestDDLPreexisting(t *testing.T) {
 	}
 }
 
-func TestDDLPrintedScriptInPSQL(t *testing.T) {
+func runDDLInPSQL(t *testing.T, sql string) string {
+	t.Helper()
 	if _, err := exec.LookPath("psql"); err != nil {
 		t.Skip("psql not installed")
 	}
-	p := newCLIProject(t)
-	p.writeSchema(ddlSchema(t, "cycle"))
-	sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
 	cfg := testConfig()
 	cmd := exec.CommandContext(t.Context(), "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1")
 	cmd.Env = []string{"PGHOST=" + cfg.Host, "PGPORT=" + strconv.Itoa(cfg.Port), "PGUSER=" + cfg.User, "PGPASSWORD=" + cfg.Password, "PGDATABASE=" + cfg.Database}
-	cmd.Stdin = strings.NewReader(sql + "\n" + sql + "\n")
+	cmd.Stdin = strings.NewReader(sql + "\n")
 	output, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(output))
-	require.NotContains(t, string(output), "not altered")
+	return string(output)
+}
+
+func TestDDLPrintedScriptInPSQL(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(ddlSchema(t, "cycle"))
+	sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
+	output := runDDLInPSQL(t, sql+"\n"+sql)
+	require.NotContains(t, output, "not altered")
 	var notices []string
 	c := ddlConnection(t, &notices)
 	require.Len(t, ddlKeys(t, c), 4)
@@ -188,4 +198,116 @@ func TestDDLFailureLeavesNoPartialCreation(t *testing.T) {
 	require.Error(t, err)
 	require.False(t, tableExists(t, "beta"))
 	require.Equal(t, before, ddlKeys(t, c))
+}
+
+func TestDDLPhysicalNames(t *testing.T) {
+	for _, shape := range []string{"cycle", "self"} {
+		for _, size := range []string{"compact", "63bytes"} {
+			name := func(prefix string) string {
+				s := prefix + "\\O'Brien $ $$ $chm$\nÑ"
+				if size == "63bytes" {
+					s += strings.Repeat("x", 63-len(s))
+				}
+				return s
+			}
+			table, column := name("z"), name("f")
+			source := ddlSchema(t, shape)
+			count := 2
+			if shape == "cycle" {
+				count = 4
+				source = strings.Replace(source, "entity Beta", "@table("+strconv.Quote(table)+") entity Beta", 1)
+				source = strings.Replace(source, "alpha_id: int,", "alpha_id: int @column("+strconv.Quote(column)+"),", 1)
+			} else {
+				source = strings.Replace(source, `"O'Brien $chm$"`, strconv.Quote(table), 1)
+				source = strings.Replace(source, `"Parent ID"`, strconv.Quote(column), 1)
+			}
+			for _, path := range []string{"cli", "psql"} {
+				t.Run(shape+"/"+size+"/"+path, func(t *testing.T) {
+					checkPhysicalNames(t, path, source, table, column, count)
+				})
+			}
+		}
+	}
+}
+
+func checkPhysicalNames(t *testing.T, path, source, table, column string, count int) {
+	p := newCLIProject(t)
+	p.writeSchema(source)
+	var notices []string
+	c := ddlConnection(t, &notices)
+	ctx := t.Context()
+	require.Equal(t, "on", c.PgConn().ParameterStatus("standard_conforming_strings"))
+	sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
+	if path == "psql" {
+		preview := p.run(nil, "migrate", "--dry-run")
+		require.Zero(t, preview.exit)
+		require.Contains(t, preview.stdout, sql)
+		t.Logf("PostgreSQL %s, standard_conforming_strings=on", c.PgConn().ParameterStatus("server_version"))
+	}
+	run := func() {
+		if path == "cli" {
+			require.NotContains(t, applyDDL(t, p).Data, "differences")
+		} else {
+			require.NotContains(t, runDDLInPSQL(t, sql), "not altered")
+		}
+	}
+	run()
+	initial := ddlKeys(t, c)
+	require.Len(t, initial, count)
+	var key string
+	err := c.QueryRow(ctx, `SELECT k.conname FROM pg_constraint k
+		JOIN pg_class r ON r.oid=k.conrelid
+		JOIN pg_attribute a ON a.attrelid=r.oid AND a.attnum=k.conkey[1]
+		WHERE r.relnamespace='public'::regnamespace AND r.relname=$1
+		AND a.attname=$2 AND k.contype='f'`, table, column).Scan(&key)
+	require.NoError(t, err)
+	if len(table) < 63 {
+		require.Equal(t, table+"_"+column+"_fkey", key)
+	} else {
+		require.Len(t, key, 63)
+	}
+	run()
+	// Replay even when the CLI short-circuits on the vault digest.
+	_, err = c.Exec(ctx, sql)
+	require.NoError(t, err)
+	require.Empty(t, notices)
+	require.Equal(t, initial, ddlKeys(t, c))
+	if path == "cli" {
+		return
+	}
+
+	// The CLI has no vault entry after psql. An equivalent FK
+	// under another name must be reported and left untouched.
+	quoted := pgx.Identifier{table}.Sanitize()
+	quotedKey := pgx.Identifier{key}.Sanitize()
+	_, err = c.Exec(ctx, "ALTER TABLE "+quoted+" RENAME CONSTRAINT "+quotedKey+" TO alternate_fk")
+	require.NoError(t, err)
+	before := ddlKeys(t, c)
+	message := "table " + quoted + " exists without constraint " + quotedKey + "; not altered"
+	require.Equal(t, []any{message}, applyDDL(t, p).Data["differences"])
+	require.Contains(t, runDDLInPSQL(t, sql), "exists without constraint")
+	require.Equal(t, before, ddlKeys(t, c))
+}
+
+func TestDDLFoldedColumn(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema("entity Widget { id: int primary, displayName: string, }")
+	var notices []string
+	c := ddlConnection(t, &notices)
+	ctx := t.Context()
+	_, err := c.Exec(ctx, `CREATE TABLE widgets (id bigint primary key, displayName text NOT NULL);
+		INSERT INTO widgets VALUES (1, 'original')`)
+	require.NoError(t, err)
+	applyDDL(t, p)
+	e, err := engine.NewEngineAt(p.dir)
+	require.NoError(t, err)
+	defer e.Close()
+	require.NoError(t, e.Connect(ctx, testConfig()))
+	result, err := e.Query("Widget").Select("displayName").Execute(ctx)
+	require.ErrorContains(t, err, "displayName")
+	require.ErrorContains(t, err, "42703")
+	require.Nil(t, result)
+	var value string
+	require.NoError(t, c.QueryRow(ctx, "SELECT displayname FROM widgets WHERE id=1").Scan(&value))
+	require.Equal(t, "original", value)
 }

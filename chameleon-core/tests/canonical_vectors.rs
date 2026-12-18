@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 
 use chameleon::canonical::{canonicalize_source, diff_storage, CanonicalError};
 
+#[path = "support/ddl_safety.rs"]
+mod ddl_safety;
+
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/canonical")
 }
@@ -257,15 +260,22 @@ fn ddl_covers_canonical_constraints() {
         let model = canonicalize_source(&source).unwrap();
         let ddl = generate_migration(&chameleon::parse_schema(&source).unwrap());
         let ddl = ddl.unwrap_or_else(|err| panic!("{path:?}: {err}"));
+        ddl_safety::assert_create_only(&ddl.sql);
         assert_eq!(model.storage.tables.len(), ddl.statements.len());
         for table in model.storage.tables {
             let prefix = format!("\"{}\" (", table.name);
-            let sql = &ddl
+            let (entity, sql) = ddl
                 .statements
                 .iter()
                 .find(|(_, sql)| sql.lines().next().unwrap().ends_with(&prefix))
-                .unwrap()
-                .1;
+                .unwrap();
+            assert!(model
+                .logical
+                .entities
+                .iter()
+                .any(|e| e.name == *entity && e.table == table.name));
+            assert!(sql.starts_with("CREATE TABLE "));
+            assert_eq!(sql.matches("CREATE TABLE ").count(), 1);
             let column = |name: &str| {
                 sql.lines()
                     .find(|line| line.trim_start().starts_with(&format!("\"{name}\" ")))
@@ -318,7 +328,7 @@ fn migration_sql_vectors() {
     for path in cham_files(&data_dir().with_file_name("ddl")) {
         let schema = chameleon::parse_schema(&read(&path)).unwrap();
         let ddl = chameleon::generate_migration(&schema).unwrap();
-        assert!(!ddl.sql.contains("DROP ") && !ddl.sql.contains("TRUNCATE"));
+        ddl_safety::assert_create_only(&ddl.sql);
         check_golden(&path.with_extension("sql"), &ddl.sql);
     }
 }

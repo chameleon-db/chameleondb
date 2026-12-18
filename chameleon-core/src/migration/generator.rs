@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Migration {
     pub sql: String,
-    /// Ordered CREATE statements for inspection.
+    /// One (logical entity name, CREATE statement) pair per entity, in creation order.
     pub statements: Vec<(String, String)>,
 }
 
