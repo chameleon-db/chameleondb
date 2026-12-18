@@ -3,6 +3,8 @@
     "Name": "canon_authors",
     "Columns": [
       {
+        "Position": 1,
+        "Generated": false,
         "Name": "id",
         "Type": "uuid",
         "Nullable": false,
@@ -12,6 +14,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 2,
+        "Generated": false,
         "Name": "active",
         "Type": "boolean",
         "Nullable": false,
@@ -21,6 +25,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 3,
+        "Generated": false,
         "Name": "age",
         "Type": "bigint",
         "Nullable": true,
@@ -30,6 +36,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 4,
+        "Generated": false,
         "Name": "balance",
         "Type": "numeric",
         "Nullable": false,
@@ -39,6 +47,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 5,
+        "Generated": false,
         "Name": "created_at",
         "Type": "timestamp with time zone",
         "Nullable": false,
@@ -48,6 +58,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 6,
+        "Generated": false,
         "Name": "display_name",
         "Type": "character varying",
         "Nullable": false,
@@ -57,6 +69,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 7,
+        "Generated": false,
         "Name": "email",
         "Type": "character varying",
         "Nullable": false,
@@ -66,6 +80,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 8,
+        "Generated": false,
         "Name": "nickname",
         "Type": "character varying",
         "Nullable": true,
@@ -75,6 +91,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 9,
+        "Generated": false,
         "Name": "rating",
         "Type": "double precision",
         "Nullable": false,
@@ -84,8 +102,10 @@
         "ForeignKey": null
       },
       {
+        "Position": 10,
+        "Generated": false,
         "Name": "tags",
-        "Type": "ARRAY",
+        "Type": "character varying[]",
         "Nullable": true,
         "PrimaryKey": false,
         "Unique": false,
@@ -93,6 +113,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 11,
+        "Generated": false,
         "Name": "visits",
         "Type": "bigint",
         "Nullable": false,
@@ -101,12 +123,24 @@
         "DefaultVal": "'-3'::integer",
         "ForeignKey": null
       }
-    ]
+    ],
+    "PrimaryKey": [
+      "id"
+    ],
+    "Unique": [
+      [
+        "email"
+      ]
+    ],
+    "ForeignKeys": [],
+    "Unsupported": []
   },
   {
     "Name": "canon_books",
     "Columns": [
       {
+        "Position": 1,
+        "Generated": false,
         "Name": "id",
         "Type": "uuid",
         "Nullable": false,
@@ -116,15 +150,29 @@
         "ForeignKey": null
       },
       {
+        "Position": 2,
+        "Generated": false,
         "Name": "author_id",
         "Type": "uuid",
         "Nullable": false,
         "PrimaryKey": false,
         "Unique": false,
         "DefaultVal": null,
-        "ForeignKey": null
+        "ForeignKey": {
+          "columns": [
+            "author_id"
+          ],
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": null,
+          "on_update": null,
+          "referenced_table": "canon_authors"
+        }
       },
       {
+        "Position": 3,
+        "Generated": false,
         "Name": "title",
         "Type": "character varying",
         "Nullable": false,
@@ -133,12 +181,32 @@
         "DefaultVal": null,
         "ForeignKey": null
       }
-    ]
+    ],
+    "PrimaryKey": [
+      "id"
+    ],
+    "Unique": [],
+    "ForeignKeys": [
+      {
+        "columns": [
+          "author_id"
+        ],
+        "referenced_columns": [
+          "id"
+        ],
+        "on_delete": null,
+        "on_update": null,
+        "referenced_table": "canon_authors"
+      }
+    ],
+    "Unsupported": []
   },
   {
     "Name": "canon_reviews",
     "Columns": [
       {
+        "Position": 1,
+        "Generated": false,
         "Name": "id",
         "Type": "uuid",
         "Nullable": false,
@@ -148,6 +216,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 2,
+        "Generated": false,
         "Name": "body",
         "Type": "character varying",
         "Nullable": true,
@@ -157,15 +227,29 @@
         "ForeignKey": null
       },
       {
+        "Position": 3,
+        "Generated": false,
         "Name": "book_id",
         "Type": "uuid",
         "Nullable": false,
         "PrimaryKey": false,
         "Unique": false,
         "DefaultVal": null,
-        "ForeignKey": null
+        "ForeignKey": {
+          "columns": [
+            "book_id"
+          ],
+          "referenced_columns": [
+            "id"
+          ],
+          "on_delete": null,
+          "on_update": null,
+          "referenced_table": "canon_books"
+        }
       },
       {
+        "Position": 4,
+        "Generated": false,
         "Name": "stars",
         "Type": "bigint",
         "Nullable": false,
@@ -174,6 +258,24 @@
         "DefaultVal": null,
         "ForeignKey": null
       }
-    ]
+    ],
+    "PrimaryKey": [
+      "id"
+    ],
+    "Unique": [],
+    "ForeignKeys": [
+      {
+        "columns": [
+          "book_id"
+        ],
+        "referenced_columns": [
+          "id"
+        ],
+        "on_delete": null,
+        "on_update": null,
+        "referenced_table": "canon_books"
+      }
+    ],
+    "Unsupported": []
   }
 ]
