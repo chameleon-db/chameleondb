@@ -54,6 +54,10 @@ func GenerateChameleonSchemaReport(tables []TableInfo) (string, []TypeNote, erro
 		}
 		for _, col := range table.Columns {
 			m := mapColumn(col.Type)
+			def := observedDefault(col, m.dslType)
+			if col.Generated || col.DefaultVal != nil && def == nil {
+				sb.WriteString("    // WARNING: generation or default expression cannot be represented.\n")
+			}
 			fmt.Fprintf(&sb, "    %s: %s", n.fields[col.Name], m.dslType)
 			if col.PrimaryKey && len(table.PrimaryKey) <= 1 {
 				sb.WriteString(" primary")
@@ -64,7 +68,7 @@ func GenerateChameleonSchemaReport(tables []TableInfo) (string, []TypeNote, erro
 			if col.Nullable {
 				sb.WriteString(" nullable")
 			}
-			if def := observedDefault(col, m.dslType); def != nil {
+			if def != nil {
 				sb.WriteString(" default " + def.literal())
 			}
 			if col.Name != n.fields[col.Name] {

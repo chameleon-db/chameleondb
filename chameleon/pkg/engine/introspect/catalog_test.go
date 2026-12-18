@@ -1,13 +1,30 @@
 package introspect
 
 import (
+	"testing"
+
 	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 func TestObservedVocabulary(t *testing.T) {
-	for sql, want := range map[string]string{"smallint": "int16", "integer": "int32", "bigint": "int64", "bytea": "bytes", "timestamp without time zone": "local_datetime", "time without time zone": "time", "double precision": "float64", "timestamp with time zone": "instant", "character varying[]": "array<string>", "jsonb[]": "array<json>", "date[]": "array<date>", "integer[]": "array<int32>", "real": "", "json": "", "point[]": "", "numeric(9,2)": ""} {
+	for sql, want := range map[string]string{"smallint": "int16",
+		"integer":                     "int32",
+		"bigint":                      "int64",
+		"bytea":                       "bytes",
+		"timestamp without time zone": "local_datetime",
+		"time without time zone":      "time",
+		"double precision":            "float64",
+		"timestamp with time zone":    "instant",
+		"character varying[]":         "array<string>",
+		"jsonb[]":                     "array<json>",
+		"date[]":                      "array<date>",
+		"integer[]":                   "array<int32>",
+		"real":                        "",
+		"json":                        "",
+		"point[]":                     "",
+		"numeric(9,2)":                "",
+	} {
 		require.Equal(t, want, canonicalType(sql), sql)
 	}
 	for _, tc := range []struct{ typ, expr, literal string }{
@@ -49,4 +66,17 @@ func TestAliasesAndRelationsRoundTrip(t *testing.T) {
 	tables[1].ForeignKeys[0].ReferencedColumns = []string{"missing"}
 	_, err = GenerateChameleonSchema(tables)
 	require.Error(t, err)
+}
+
+func TestNoInventedCatalogValues(t *testing.T) {
+	expr := "clock_timestamp()"
+	for _, col := range []ColumnInfo{{Name: "a", Type: "inet"}, {Name: "a", Type: "timestamp with time zone", DefaultVal: &expr}, {Name: "a", Type: "bigint", Generated: true}} {
+		tables := []TableInfo{{Name: "sample", Columns: []ColumnInfo{col}}}
+		_, err := Project(tables)
+		require.ErrorContains(t, err, "no canonical")
+		source, err := GenerateChameleonSchema(tables)
+		require.NoError(t, err)
+		require.Contains(t, source, "WARNING")
+		require.NotContains(t, source, expr)
+	}
 }

@@ -26,11 +26,28 @@ var (
 // Warnings and Unmapped were added in v1.4.0 (ADR-0016); they are always
 // present, as empty arrays when there is nothing to report.
 type introspectReport struct {
-	Output     string                `json:"output"`
-	Tables     int                   `json:"tables"`
-	DurationMs int64                 `json:"duration_ms"`
-	Warnings   []introspect.TypeNote `json:"warnings"`
-	Unmapped   []introspect.TypeNote `json:"unmapped"`
+	ForeignKeys []observedKey            `json:"foreign_keys"`
+	Unsupported []introspect.Unsupported `json:"unsupported"`
+	Output      string                   `json:"output"`
+	Tables      int                      `json:"tables"`
+	DurationMs  int64                    `json:"duration_ms"`
+	Warnings    []introspect.TypeNote    `json:"warnings"`
+	Unmapped    []introspect.TypeNote    `json:"unmapped"`
+}
+
+type observedKey struct {
+	Table string `json:"table"`
+	introspect.ForeignKeyInfo
+}
+
+func observedKeys(tables []introspect.TableInfo) []observedKey {
+	keys := []observedKey{}
+	for _, table := range tables {
+		for _, key := range table.ForeignKeys {
+			keys = append(keys, observedKey{table.Name, key})
+		}
+	}
+	return keys
 }
 
 // splitTypeNotes separates warnings from unmapped columns, keeping order.
@@ -70,7 +87,7 @@ var introspectCmd = &cobra.Command{
 	Short: "Generate schema from existing database",
 	Long: `Introspect a database and generate a ChameleonDB schema.
 
-Supports: PostgreSQL, MySQL (coming), SQLite (coming)
+Reads PostgreSQL public tables, keys and supported defaults.
 
 Examples:
   chameleon introspect postgresql://user:pass@localhost/mydb
@@ -217,15 +234,21 @@ confirmation, it fails with usage_error (use --force or -o).`,
 		printSuccess(fmt.Sprintf("Schema written to %s", outputFile))
 		warnings, unmapped := splitTypeNotes(notes)
 		printTypeNotes(warnings, unmapped)
+		findings := introspect.Findings(tables)
+		for _, item := range findings {
+			printWarning("%q (%s): %q", item.Path, item.Construct, item.Detail)
+		}
 		setResult(introspectReport{
-			Output:     outputFile,
-			Tables:     len(tables),
-			DurationMs: durationMs,
-			Warnings:   warnings,
-			Unmapped:   unmapped,
+			ForeignKeys: observedKeys(tables),
+			Unsupported: findings,
+			Output:      outputFile,
+			Tables:      len(tables),
+			DurationMs:  durationMs,
+			Warnings:    warnings,
+			Unmapped:    unmapped,
 		})
 		printInfo("\nNext steps:")
-		fmt.Println("  1. Review schema and adjust relations manually")
+		fmt.Println("  1. Review inferred names, relations and warnings")
 		fmt.Println("  2. Run: chameleon validate")
 		fmt.Println("  3. Use with your application")
 

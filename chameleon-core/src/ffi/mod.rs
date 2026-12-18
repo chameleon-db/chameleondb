@@ -814,6 +814,26 @@ mod tests {
     }
 
     #[test]
+    fn observed_storage_ffi_reports_real_differences() {
+        let name = CString::new("OrderItem").unwrap();
+        assert_eq!(
+            naming(chameleon_exact_table, name.as_ptr()),
+            (Some("order_item".into()), None)
+        );
+        let request = CString::new(
+            r#"{"source":"entity Item { id: int primary, }","storage":{"tables":[]}}"#,
+        )
+        .unwrap();
+        let (out, err) = naming(chameleon_diff_observed, request.as_ptr());
+        assert!(err.is_none());
+        assert!(out.unwrap().contains("items"));
+        let malformed = CString::new("{}").unwrap();
+        assert!(naming(chameleon_diff_observed, malformed.as_ptr())
+            .1
+            .is_some());
+    }
+
+    #[test]
     fn test_entity_to_table_ffi() {
         let name = CString::new("OrderItem").unwrap();
         assert_eq!(
@@ -844,6 +864,8 @@ mod tests {
             chameleon_entity_to_table,
             chameleon_table_to_entity,
             chameleon_quote_ident,
+            chameleon_exact_table,
+            chameleon_diff_observed,
             chameleon_schema_digest,
         ] {
             let (out, err) = naming(f, ptr::null());
@@ -859,6 +881,8 @@ mod tests {
             chameleon_entity_to_table,
             chameleon_table_to_entity,
             chameleon_quote_ident,
+            chameleon_exact_table,
+            chameleon_diff_observed,
             chameleon_schema_digest,
         ] {
             let (out, err) = naming(f, bytes.as_ptr() as *const c_char);

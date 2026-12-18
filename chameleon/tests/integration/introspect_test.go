@@ -29,6 +29,13 @@ func TestIntrospectGetAllTablesAndGenerateSchema(t *testing.T) {
 		t.Fatal("expected database to be detected")
 	}
 
+	listed, err := inspector.ListTables(ctx)
+	if err != nil || len(listed) != 4 {
+		t.Fatalf("list public tables: %v, %v", listed, err)
+	}
+	if _, err := inspector.InspectTable(ctx, "not_a_table"); err == nil {
+		t.Fatal("missing table accepted")
+	}
 	tables, err := inspector.GetAllTables(ctx)
 	if err != nil {
 		t.Fatalf("GetAllTables failed: %v", err)

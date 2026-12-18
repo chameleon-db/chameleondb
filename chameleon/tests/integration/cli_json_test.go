@@ -537,8 +537,15 @@ func TestCLIIntrospectJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	keys, ok := env.Data["foreign_keys"].([]any)
+	if !ok || len(keys) == 0 || !strings.Contains(string(content), " references (") {
+		t.Fatal("expected foreign keys in JSON and generated DSL")
+	}
+	if _, ok := env.Data["unsupported"].([]any); !ok {
+		t.Fatal("missing unsupported list")
+	}
 	if !strings.Contains(string(content), "entity Users {") {
-		t.Fatalf("generated schema has no User entity:\n%s", content)
+		t.Fatalf("generated schema has no Users entity:\n%s", content)
 	}
 
 	// A second run over the same file would need a confirmation: it must

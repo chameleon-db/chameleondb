@@ -2,6 +2,7 @@ package introspect
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -70,22 +71,38 @@ func canonicalType(sql string) string {
 
 // Project sorts columns by physical name without changing their ordinal order
 // in the reader or the order of columns inside a key.
-func Project(tables []TableInfo) Catalog {
+func Project(tables []TableInfo) (Catalog, error) {
 	doc := Catalog{Format: "chm2", Storage: Storage{Tables: []StoredTable{}}, Unsupported: []Unsupported{}}
 	for _, t := range tables {
 		table := StoredTable{Name: t.Name, PrimaryKey: t.PrimaryKey, Unique: t.Unique, ForeignKeys: t.ForeignKeys, Columns: []StoredColumn{}}
-		doc.Unsupported = append(doc.Unsupported, t.Unsupported...)
+
 		for _, c := range t.Columns {
 			typ := canonicalType(c.Type)
 			def := observedDefault(c, mapColumn(c.Type).dslType)
+			if typ == "" {
+				return Catalog{}, fmt.Errorf("no canonical type for %q.%q (%s)", t.Name, c.Name, c.Type)
+			}
+			if c.Generated || c.DefaultVal != nil && def == nil {
+				return Catalog{}, fmt.Errorf("no canonical default for %q.%q", t.Name, c.Name)
+			}
 			table.Columns = append(table.Columns, StoredColumn{c.Name, typ, c.Nullable, def})
 		}
 		slices.SortFunc(table.Columns, func(a, b StoredColumn) int { return cmp.Compare(a.Name, b.Name) })
 		doc.Storage.Tables = append(doc.Storage.Tables, table)
 	}
 	slices.SortFunc(doc.Storage.Tables, func(a, b StoredTable) int { return cmp.Compare(a.Name, b.Name) })
-	slices.SortFunc(doc.Unsupported, func(a, b Unsupported) int {
+	doc.Unsupported = Findings(tables)
+	return doc, nil
+}
+
+// Findings lists unsupported constraints and indexes in stable path order.
+func Findings(tables []TableInfo) []Unsupported {
+	items := []Unsupported{}
+	for _, t := range tables {
+		items = append(items, t.Unsupported...)
+	}
+	slices.SortFunc(items, func(a, b Unsupported) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Construct, b.Construct))
 	})
-	return doc
+	return items
 }

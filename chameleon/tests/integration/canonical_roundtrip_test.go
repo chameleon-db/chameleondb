@@ -85,7 +85,11 @@ func TestCanonicalRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate .cham: %v", err)
 	}
-	storage := introspect.Project(tables).Storage
+	doc, err := introspect.Project(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := doc.Storage
 	compareObserved(t, string(source), storage)
 	compareObserved(t, generated, storage)
 	checkGolden(t, filepath.Join(roundTripDir, "introspected.cham"), generated)
