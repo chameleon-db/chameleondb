@@ -1,0 +1,7 @@
+// Referenced table sorts after its child.
+entity Article {
+    id: uuid primary,
+    writer_id: uuid,
+    writer: Writer,
+}
+entity Writer { id: uuid primary, }

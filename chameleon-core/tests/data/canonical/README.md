@@ -1,8 +1,17 @@
-# Canonical digest test vectors (`chm1`)
+# Canonical digest test vectors (`chm2`)
 
 Test data of the canonical schema digest ([ADR-0005](../../../../docs/adr/0005-canonical-schema-digest.md)). Since v1.4.0 the vault records this digest for every version (`schema_digest`) and `migrate`, `status` and `verify` compare schemas by it, so a changed digest changes what those commands report for existing projects. Design notes and the evidence behind the format: [docs/spikes/e1-12-canonical-digest.md](../../../../docs/spikes/e1-12-canonical-digest.md).
 
 A digest identifies content. It is not a signature: whoever can rewrite a schema can also recompute its digest.
+
+The development branch writes `chm2`. The previous eight vectors are frozen
+in `chm1.txt` as digest and canonical JSON pairs, one pair per line. Tests
+check their original SHA-256 and format without regenerating them.
+
+The current format includes data field mappings, the naming strategy and
+ordered column pairs on each relation. Either relation direction contributes
+a foreign key. The current DSL produces `plural` and null actions. Tests
+for explicit actions and composite relations construct model values directly.
 
 ## Layout
 
@@ -10,7 +19,7 @@ A digest identifies content. It is not a signature: whoever can rewrite a schema
 |---|---|---|
 | `vectors/NNN-name.cham` | `vectors_match_their_canonical_json_and_digest` | Input. |
 | `vectors/NNN-name.json` | same | Exact canonical bytes that are hashed (the file adds a final newline). |
-| `vectors/NNN-name.digest` | same | Expected digest, `chm1:sha256:<hex>`. |
+| `vectors/NNN-name.digest` | same | Expected digest, `chm2:sha256:<hex>`. |
 | `equivalent/<group>/*.cham` | `equivalent_schemas_share_one_digest` | Inputs that differ only in formatting, comments, declaration order or spelling; all must share `expected.digest`. |
 | `different/*.cham` | `semantically_different_schemas_have_distinct_digests` | `00-base.cham` and one semantic change per file (first line says which); all digests must differ. `expected.digests` lists them. |
 | `rejected/*.cham` | `rejected_schemas_fail_with_the_declared_error` | Inputs that have no canonical form; the first line is `// expect-error: <text>`. |

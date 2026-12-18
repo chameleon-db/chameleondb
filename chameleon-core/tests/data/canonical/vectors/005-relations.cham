@@ -1,4 +1,4 @@
-// Has-many relations give foreign keys; belongs-to relations are logical only.
+// Both directions declare the same foreign keys.
 entity User {
     id: uuid primary,
     orders: [Order] via user_id,
