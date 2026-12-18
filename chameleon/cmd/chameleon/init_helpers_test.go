@@ -11,7 +11,10 @@ import (
 )
 
 func TestExampleSchemaContainsCoreEntities(t *testing.T) {
-	schema := exampleSchema()
+	schema := exampleSchema(false)
+	if !strings.Contains(schema, "naming plural;") || !strings.Contains(exampleSchema(true), "naming exact;") {
+		t.Fatal("the example must explicitly declare the chosen naming strategy")
+	}
 	if !strings.Contains(schema, "entity User") {
 		t.Fatal("example schema must contain User entity")
 	}
