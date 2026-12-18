@@ -173,7 +173,7 @@ On the v1.5 development branch, `chameleon init` writes `naming plural;` in the 
 
 `naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names still fold to lowercase. Explicit names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
 
-**Development scope.** Use `chameleon validate` to check these declarations. The current generator rejects exact naming, storage overrides, composite constraints, referential actions and cycles. Schema-aware SQL generation is planned for S3. The current query and mutation paths still assume the default names.
+**Development scope.** Use `chameleon validate` to check these declarations. The current generator rejects exact naming, storage overrides, composite constraints, referential actions and cycles. Schema-aware SQL generation is planned for S3. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
 
 The default table naming rule in `chameleon-core/src/sql/naming.rs` has two steps.
 
