@@ -1,0 +1,73 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "post_id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "tag_id",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "post_tags",
+        "primary_key": [
+          "tag_id",
+          "post_id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "post",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "tag",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "tag",
+              "post"
+            ],
+            "on_delete": null,
+            "on_update": null,
+            "referenced_columns": [
+              "tag_id",
+              "post_id"
+            ],
+            "referenced_table": "post_tags"
+          }
+        ],
+        "name": "votes",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}

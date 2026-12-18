@@ -1,0 +1,30 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "código",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "título",
+            "nullable": false,
+            "type": "string"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "canción",
+        "primary_key": [
+          "código"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}

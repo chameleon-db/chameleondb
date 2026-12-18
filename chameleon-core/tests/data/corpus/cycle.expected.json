@@ -1,0 +1,76 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "team_id",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "team_id"
+            ],
+            "on_delete": "cascade",
+            "on_update": null,
+            "referenced_columns": [
+              "id"
+            ],
+            "referenced_table": "teams"
+          }
+        ],
+        "name": "members",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "lead_id",
+            "nullable": true,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "lead_id"
+            ],
+            "on_delete": null,
+            "on_update": null,
+            "referenced_columns": [
+              "id"
+            ],
+            "referenced_table": "members"
+          }
+        ],
+        "name": "teams",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}

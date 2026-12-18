@@ -1,0 +1,28 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "recorded_at",
+            "nullable": false,
+            "type": "instant"
+          },
+          {
+            "default": null,
+            "name": "value",
+            "nullable": true,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "reading",
+        "primary_key": [],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}
