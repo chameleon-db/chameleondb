@@ -3,12 +3,46 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 // Schema represents the complete database schema
 type Schema struct {
 	Naming   string    `json:"naming,omitempty"`
 	Entities []*Entity `json:"entities"`
+}
+
+// CheckRuntimeNaming blocks legacy SQL paths until S4. Check the whole
+// schema because a query can navigate to entities beyond its root.
+func (s *Schema) CheckRuntimeNaming() error {
+	if s == nil {
+		return fmt.Errorf("schema not loaded")
+	}
+	unsupported := func(construct, path string) error {
+		return fmt.Errorf("current ChameleonDB runtime limitation: %s at %s cannot be used for queries or mutations. Support is planned for a later v1.5 stage", construct, path)
+	}
+	if s.Naming == "exact" {
+		for _, entity := range s.Entities {
+			if entity != nil {
+				return unsupported("naming exact", "entity "+entity.Name)
+			}
+		}
+		return unsupported("naming exact", "schema with no entities")
+	}
+	for _, entity := range s.Entities {
+		if entity == nil || entity.Storage == nil {
+			continue
+		}
+		if entity.Storage.Table != nil {
+			return unsupported("@table", "entity "+entity.Name)
+		}
+		if len(entity.Storage.Columns) > 0 {
+			field := slices.Sorted(maps.Keys(entity.Storage.Columns))[0]
+			return unsupported("@column", "field "+entity.Name+"."+field)
+		}
+	}
+	return nil
 }
 
 // StorageDeclaration carries the core's declarations across the JSON boundary.

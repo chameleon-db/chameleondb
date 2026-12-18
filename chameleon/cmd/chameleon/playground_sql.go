@@ -248,6 +248,9 @@ func processPlaygroundSQL(input []byte) playgroundSQLResponse {
 		}
 	}
 
+	if err := eng.GetSchema().CheckRuntimeNaming(); err != nil {
+		return playgroundSQLResponse{Error: &playgroundSQLError{Stage: "query_compilation", Message: err.Error()}}
+	}
 	if request.Mutation != nil {
 		sql, params, err := buildMutationSQL(eng.GetSchema(), request.Mutation)
 		if err != nil {

@@ -71,6 +71,9 @@ func NewEngineAt(projectDir string) (*Engine, error) {
 		return nil, err
 	}
 
+	if err := eng.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	return eng, nil
 }
 
@@ -210,18 +213,25 @@ func (e *Engine) GenerateMigration() (string, error) {
 
 // Mutation API (uses registry pattern)
 
-// Insert starts a new INSERT mutation
-func (e *Engine) Insert(entity string) InsertMutation {
-	if e.schema == nil {
-		return newInvalidInsertMutation(fmt.Errorf("schema not loaded"))
+func (e *Engine) runtimeMutationFactory() (MutationFactory, error) {
+	if err := e.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
 	}
 	if e.connector == nil {
-		return newInvalidInsertMutation(fmt.Errorf("not connected - call Connect() first"))
+		return nil, fmt.Errorf("not connected - call Connect() first")
 	}
-
 	factory := getMutationFactory()
 	if factory == nil {
-		return newInvalidInsertMutation(fmt.Errorf("no mutation factory registered"))
+		return nil, fmt.Errorf("no mutation factory registered")
+	}
+	return factory, nil
+}
+
+// Insert starts a new INSERT mutation
+func (e *Engine) Insert(entity string) InsertMutation {
+	factory, err := e.runtimeMutationFactory()
+	if err != nil {
+		return newInvalidInsertMutation(err)
 	}
 	mutation := factory.NewInsert(entity, e.schema, e.connector)
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
@@ -232,16 +242,9 @@ func (e *Engine) Insert(entity string) InsertMutation {
 
 // Update starts a new UPDATE mutation
 func (e *Engine) Update(entity string) UpdateMutation {
-	if e.schema == nil {
-		return newInvalidUpdateMutation(fmt.Errorf("schema not loaded"))
-	}
-	if e.connector == nil {
-		return newInvalidUpdateMutation(fmt.Errorf("not connected - call Connect() first"))
-	}
-
-	factory := getMutationFactory()
-	if factory == nil {
-		return newInvalidUpdateMutation(fmt.Errorf("no mutation factory registered"))
+	factory, err := e.runtimeMutationFactory()
+	if err != nil {
+		return newInvalidUpdateMutation(err)
 	}
 	mutation := factory.NewUpdate(entity, e.schema, e.connector)
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
@@ -252,16 +255,9 @@ func (e *Engine) Update(entity string) UpdateMutation {
 
 // Delete starts a new DELETE mutation
 func (e *Engine) Delete(entity string) DeleteMutation {
-	if e.schema == nil {
-		return newInvalidDeleteMutation(fmt.Errorf("schema not loaded"))
-	}
-	if e.connector == nil {
-		return newInvalidDeleteMutation(fmt.Errorf("not connected - call Connect() first"))
-	}
-
-	factory := getMutationFactory()
-	if factory == nil {
-		return newInvalidDeleteMutation(fmt.Errorf("no mutation factory registered"))
+	factory, err := e.runtimeMutationFactory()
+	if err != nil {
+		return newInvalidDeleteMutation(err)
 	}
 	mutation := factory.NewDelete(entity, e.schema, e.connector)
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {

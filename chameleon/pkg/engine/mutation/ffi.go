@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine"
 )
 
 // FFI WRAPPER FOR MUTATION SQL GENERATION
@@ -18,11 +19,20 @@ type MutationSQL struct {
 	Error    string   `json:"error,omitempty"`
 }
 
+// Apply the same naming check before either mutation FFI adapter.
+func checkRuntimeSchema(raw string) error {
+	schema, err := engine.ParseSchemaJSON(raw)
+	if err != nil {
+		return fmt.Errorf("invalid mutation schema: %w", err)
+	}
+	return schema.CheckRuntimeNaming()
+}
+
 // GenerateMutationSQL calls Rust FFI to generate SQL for a mutation
 //
 // Calling patterns:
 //  1. Stateless: Pass schema_json every time
-//  2. Cached: Call SetSchemaCache() once, then pass nil for schema_json
+//  2. Cached: Call SetSchemaCache() once, then pass an empty string for schema_json
 //  3. Hybrid: Pass schema_json when available, falls back to cache
 func GenerateMutationSQL(
 	mutationType string,
@@ -31,6 +41,11 @@ func GenerateMutationSQL(
 	filters map[string]interface{},
 	schemaJSON string,
 ) (*MutationSQL, error) {
+	if schemaJSON != "" {
+		if err := checkRuntimeSchema(schemaJSON); err != nil {
+			return nil, err
+		}
+	}
 	// Build mutation JSON
 	mutation := map[string]interface{}{
 		"type":   mutationType,
@@ -68,8 +83,11 @@ func GenerateMutationSQL(
 }
 
 // SetSchemaCache sets the schema cache in FFI for batch operations
-// Call this once before batch mutations, then pass nil for schema_json in GenerateMutationSQL
+// Call this once before batch mutations, then pass an empty string for schema_json in GenerateMutationSQL
 func SetSchemaCache(schemaJSON string) error {
+	if err := checkRuntimeSchema(schemaJSON); err != nil {
+		return err
+	}
 	resultJSON := ffi.SetSchemaCache(schemaJSON)
 
 	var result struct {

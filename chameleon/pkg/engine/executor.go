@@ -21,6 +21,12 @@ func NewExecutor(connector *Connector) *Executor {
 
 // Execute runs a generated query against the database.
 func (ex *Executor) Execute(ctx context.Context, qb *QueryBuilder, generated *GeneratedSQL) (*QueryResult, error) {
+	if qb == nil || qb.engine == nil {
+		return nil, fmt.Errorf("query builder has no engine")
+	}
+	if err := qb.engine.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	if !ex.connector.IsConnected() {
 		return nil, fmt.Errorf("not connected to database")
 	}
