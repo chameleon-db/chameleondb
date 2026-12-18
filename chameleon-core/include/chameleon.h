@@ -148,6 +148,22 @@ char *chameleon_runtime_schema(const char *input, char **error_out);
 char *chameleon_quote_ident(const char *input, char **error_out);
 
 /**
+ * Resolve the exact naming policy without applying pluralization.
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_exact_table(const char *input, char **error_out);
+
+/**
+ * Compare a DSL declaration with a catalog projection, ignoring logical names.
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_diff_observed(const char *input, char **error_out);
+
+/**
  * Table name of an entity, under the one naming rule (`sql::naming`,
  * E1-17): `OrderItem` -> `order_items`, `Person` -> `people`.
  *

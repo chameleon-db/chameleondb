@@ -661,6 +661,51 @@ fn table_to_entity(name: &str) -> Result<String, String> {
     Ok(crate::sql::naming::table_to_entity(name))
 }
 
+/// Resolve the exact naming policy without applying pluralization.
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_exact_table(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |name| {
+        Ok(crate::sql::naming::pascal_to_snake(name))
+    })
+}
+
+/// Compare a DSL declaration with a catalog projection, ignoring logical names.
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_diff_observed(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |raw| {
+        use crate::canonical::{canonicalize_source, diff_schema, DiffMode, Storage};
+        #[derive(serde::Deserialize)]
+        struct Request {
+            source: String,
+            storage: Storage,
+        }
+        let request: Request = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        let declared = canonicalize_source(&request.source).map_err(|e| e.to_string())?;
+        let observed = crate::canonical::CanonicalSchema {
+            storage: request.storage,
+            ..declared.clone()
+        };
+        let differences = diff_schema(&declared, &observed, DiffMode::Observed);
+        Ok(differences
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    })
+}
+
 fn schema_digest(source: &str) -> Result<String, String> {
     crate::canonical::canonicalize_source(source)
         .map(|c| c.digest().to_string())
