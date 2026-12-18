@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestReadonlyNotice_Readonly(t *testing.T) {
@@ -29,5 +31,18 @@ func TestReadonlyNotice_OtherModes(t *testing.T) {
 		if out := readonlyNotice(mode); out != "" {
 			t.Errorf("mode %q should print nothing, got:\n%s", mode, out)
 		}
+	}
+}
+
+func TestMigrationDifferencesIgnoreOrdinaryNotices(t *testing.T) {
+	report := &migrateReport{}
+	report.onNotice(nil, &pgconn.Notice{Code: "42P07", Message: "already exists"})
+	if len(report.Differences) != 0 {
+		t.Fatalf("unexpected difference: %v", report.Differences)
+	}
+	const difference = "missing constraint"
+	report.onNotice(nil, &pgconn.Notice{Code: "CH001", Message: difference})
+	if len(report.Differences) != 1 || report.Differences[0] != difference {
+		t.Fatalf("differences: %v", report.Differences)
 	}
 }

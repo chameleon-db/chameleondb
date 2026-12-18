@@ -8,10 +8,31 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Breaking changes
+- v1.5 quotes identifiers and preserves case. PostgreSQL folded an unquoted
+  v1.4 field like `displayName` to `displayname`. A v1.5 query asks for
+  `"displayName"` and fails on that table. Lowercase snake_case columns are
+  unaffected. `migrate` leaves existing tables alone. Rename the column or
+  map the field with `@column("displayname")`.
+- The default plural rule now adds es after x, z, ch or sh. Quiz and Buzz
+  become quizzes and buzzes (#117). These changes affect schema digests.
+  When the name changes, `migrate` creates a new empty table alongside the
+  old one. It leaves the data in the old table. Review the dry run and manually
+  rename affected tables before applying, for example
+  `ALTER TABLE "quizs" RENAME TO "quizzes";`, or keep the old spelling
+  with `@table("quizs")`. The Go runtime guard for overrides remains until S4.
+- Deferred foreign keys are checked by constraint name on the owning table.
+  An equivalent constraint with another name is reported as missing (PostgreSQL
+  notice `CH001`). The existing table stays unchanged.
+
 ### Fixed
 - `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
 
 ### Changed
+- Acyclic migrations emit standalone `CREATE TABLE IF NOT EXISTS` statements
+  in dependency order with inline foreign keys. Only cycles and self-references
+  require a PostgreSQL `DO` block. The block adds deferred constraints only
+  to tables it created during that run.
 - FFI functions document their pointer, ownership and error contracts (`# Safety`). `cargo clippy --all-targets` reports no warnings.
 
 ### Changed

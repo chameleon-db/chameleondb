@@ -1091,3 +1091,81 @@ mod tests {
         assert_eq!(result, restored);
     }
 }
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+    use crate::{parse_schema, query::*};
+
+    #[test]
+    fn mapped_select_join_order_and_include_share_physical_names() {
+        let schema = parse_schema(include_str!("../../tests/data/ddl/ordered.cham")).unwrap();
+        let query = Query::new("Item")
+            .select(vec!["code"])
+            .filter(FilterExpr::condition(
+                "parent.number",
+                ComparisonOp::Eq,
+                FilterValue::Int(7),
+            ))
+            .filter(FilterExpr::condition(
+                "code",
+                ComparisonOp::Eq,
+                FilterValue::Int(8),
+            ))
+            .order_by("code", SortDirection::Desc)
+            .include("parent");
+        let result = generate_sql(&query, &schema).unwrap();
+        assert_eq!(
+            result.main_query,
+            r#"SELECT DISTINCT "item"."Código"
+FROM "item"
+INNER JOIN "Order" ON "Order"."Number" = "item"."Código" AND "Order"."tenant" = "item"."tenant"
+WHERE "Order"."Number" = $1 AND "item"."Código" = $2
+ORDER BY "item"."Código" DESC"#
+        );
+        assert_eq!(result.main_params, [SqlParam::Int(7), SqlParam::Int(8)]);
+        assert_eq!(
+            result.eager_queries[0].1,
+            r#"SELECT "Number", "tenant"
+FROM "Order"
+WHERE ("Number", "tenant") IN (SELECT "Código", "tenant" FROM "item" WHERE "id" = ANY($1))"#
+        );
+    }
+
+    #[test]
+    fn self_join_has_a_distinct_qualifier() {
+        let schema = parse_schema(
+            r#"naming exact; entity Node {
+            id: int primary @column("ID"), parent_id: int nullable @column("Parent"),
+            parent: Node via parent_id,
+        }"#,
+        )
+        .unwrap();
+        let query = Query::new("Node")
+            .include("parent")
+            .filter(FilterExpr::condition(
+                "parent.id",
+                ComparisonOp::Eq,
+                FilterValue::Int(7),
+            ));
+        let result = generate_sql(&query, &schema).unwrap();
+        assert!(result
+            .main_query
+            .contains(r#"JOIN "node" AS "chm_join_0" ON "chm_join_0"."ID" = "node"."Parent""#));
+        assert!(result
+            .main_query
+            .contains(r#"WHERE "chm_join_0"."ID" = $1"#));
+        assert!(result.eager_queries[0]
+            .1
+            .contains(r#"WHERE "ID" IN (SELECT "Parent" FROM "node" WHERE "ID" = ANY($1))"#));
+    }
+
+    #[test]
+    fn composite_parent_batching_waits_for_runtime_identity() {
+        let schema=parse_schema("entity Parent {a:int,b:int,primary (a,b); items:[Item] via (x,y),} entity Item {id:int primary,x:int,y:int,}").unwrap();
+        assert_eq!(
+            generate_sql(&Query::new("Parent").include("items"), &schema),
+            Err(SqlGenError::UnsupportedParentKey("Parent".into()))
+        );
+    }
+}

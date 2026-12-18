@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -353,6 +354,10 @@ func TestJSONMigrateDryRun(t *testing.T) {
 	sql, _ := env.Data["sql"].(string)
 	if !strings.Contains(sql, "CREATE TABLE") {
 		t.Errorf("data.sql should hold the plan, got %q", sql)
+	}
+	// The starter schema is acyclic, so even a guarded ALTER is unexpected.
+	if command := regexp.MustCompile(`(?i)\b(DROP|TRUNCATE|ALTER)\b`).FindString(sql); command != "" {
+		t.Errorf("unexpected %s in the starter migration", command)
 	}
 	golden(t, "migrate_dry_run", dir, r.stdout)
 

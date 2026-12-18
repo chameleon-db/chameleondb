@@ -101,7 +101,7 @@ The exit code is the same with and without `--json`.
 | `validate` | `valid` (bool), `source` (file or `project schemas`) |
 | `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
 | `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`, optional `older_format`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
-| `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
+| `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `differences` (optional string array), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
 | `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
@@ -154,12 +154,11 @@ A new project starts in `readonly` mode. `readonly` locks the schema **after the
 
 ## Output order
 
-The same schema gives the same output, byte for byte, on every run. Where the order is not the order of the entities in your files, it is:
+For a fixed schema, the generator orders output deterministically.
 
-- Columns (`CREATE TABLE`, `SELECT` lists, includes): the primary key first, then alphabetical by name.
-- Relations and constraints: alphabetical by name.
-- Entities: the order of the schema files.
-- Errors and listings: by entity order, then alphabetical.
+- Generated column lists put a field-level primary key first, then sort by logical name. Explicit SELECT projections keep their requested order. A composite key retains its declared order in the constraint.
+- Migration order follows foreign key dependencies. Among tables ready to create, the physical name breaks ties. Cycle-closing edges and self-references are handled after table creation.
+- The canonical model sorts foreign keys and unique constraints by their ordered column lists.
 
 The tests in `chameleon-core/tests/determinism.rs` parse a schema 100 times and compare the output.
 
@@ -171,14 +170,14 @@ The DSL types, their contracts, their PostgreSQL mapping, the allowed defaults a
 
 On the v1.5 development branch, `chameleon init` writes `naming plural;` in the example by default. In the interactive connection menu, accepting the example and indicating Spanish names lets you choose `naming exact;`. Put one declaration before the first entity in the combined schema. Omitting it selects the English plural rule.
 
-`naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names still fold to lowercase. Explicit names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
+`naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names preserve field spelling too. Physical names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
 
-**Development scope.** Use `chameleon validate` to check these declarations. The current generator rejects exact naming, storage overrides, composite constraints, referential actions and cycles. Schema-aware SQL generation is planned for S3. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
+**Development scope.** Use `chameleon validate` to check these declarations. On the v1.5 branch, `migrate` generates quoted PostgreSQL identifiers and supports these declarations. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
 
 The default table naming rule in `chameleon-core/src/sql/naming.rs` has two steps.
 
 1. **snake_case.** The name is split into words, lower-cased and joined with `_`. A run of capitals is an acronym; when a capital and a lower-case letter follow it, the split goes before that last capital. Digits stay with the word before them.
-2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept; otherwise `s` is appended.
+2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept. Endings `x`, `z`, `ch` and `sh` take `es`. All other words take `s`.
 
 | Entity | Table |
 |---|---|
@@ -189,15 +188,17 @@ The default table naming rule in `chameleon-core/src/sql/naming.rs` has two step
 | `Address`, `Status`, `Box` | `addresses`, `statuses`, `boxes` (dictionary) |
 | `News`, `Campus` | `news`, `campus` (end in `s`, not in the dictionary) |
 | `HTTPServer`, `UUIDKey`, `UserID` | `http_servers`, `uuid_keys`, `user_ids` |
+| `Wish`, `Watch`, `Prefix` | `wishes`, `watches`, `prefixes` |
+| `Quiz`, `Buzz` | `quizzes`, `buzzes` (dictionary) |
 | `Http2Server` | `http2_servers` |
 
-`check` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same column after case folding (`email` and `Email`), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
+`validate` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same physical column (for example, `email` and `Email` with `@column("email")` on the latter), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
 
 `introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
 
 ## Ordered keys and relations on the v1.5 development branch
 
-This example is for validation and canonicalization.
+This example creates a composite foreign key to a unique pair in a different order from the primary key.
 
 ```cham
 naming exact;
@@ -222,3 +223,16 @@ Use field modifiers for single-column keys. An entity-level key lists at least t
 A matching has-many declaration on the parent and belongs-to declaration on the child yield one foreign key. Actions may be `cascade`, `restrict`, `set null`, `set default` or `no action`. For `set null`, every local field must be nullable. For `set default`, each non-nullable field must declare a default. An explicit `no action` differs from omission in the declared digest.
 
 Validation accepts self-references and cycles. With immediate, non-nullable foreign keys in both directions, inserting the first pair of rows can fail even when the schema is valid.
+
+## Create-only migrations on the v1.5 development branch
+
+Review `chameleon migrate --dry-run` before upgrading from v1.4. Migrations leave existing tables unchanged.
+
+- v1.5 quotes identifiers and preserves their case. PostgreSQL folded an unquoted v1.4 column like `displayName` to `displayname`. A query for `"displayName"` now fails on that table. Lowercase snake_case columns are unaffected. Rename the column or map the field with `@column("displayname")`. The runtime restriction on overrides described above still applies until S4.
+- The new plurals for endings `x`, `z`, `ch`, `sh` and the dictionary entries `Quiz` and `Buzz` can change table names. When the name changes, `migrate` creates a new empty table next to the old one. Your data stays in the old table. Rename it first or keep its name with `@table`.
+
+With `--json` (schema version 1), `data.sql` is a single string when a plan is generated. It contains either an ordered list of standalone `CREATE TABLE IF NOT EXISTS` statements or one PostgreSQL `DO` block. Run the statements in order and keep any block intact. There is no `data.statements` array. The optional `data.differences` array contains the message text of PostgreSQL notices with code `CH001` during apply. It is omitted on dry runs and when there are no such notices.
+
+Without deferred constraints, the generator emits one plain `CREATE TABLE IF NOT EXISTS` statement per table, with inline foreign keys. Referenced tables come first. Only a self-reference or an edge that closes a cycle requires a `DO` block. The block records which tables existed before creation and adds deferred constraints afterward. It runs `ALTER TABLE ... ADD CONSTRAINT` only for a table created by that block and only when the named constraint is absent.
+
+When a pre-existing table lacks a deferred constraint, the block leaves it unchanged and emits a notice. During execution, the CLI prints the difference and includes it in `data.differences` with `--json`. For example, `table "categories" exists without constraint "categories_parent_id_fkey"; not altered`. The check matches the constraint name on the owning table. An equivalent constraint under a different name is reported as missing. It does not compare definitions or inspect a live catalog on a dry run. If the vault already records the current schema as applied, the CLI can return without executing the script.

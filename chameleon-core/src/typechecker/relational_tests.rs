@@ -1,10 +1,14 @@
 use crate::canonical::{canonicalize, canonicalize_source, CanonicalSchema};
 use crate::{generate_migration, parse_schema, type_check};
 
+#[path = "../../tests/support/ddl_safety.rs"]
+mod ddl_safety;
+
 fn checked(source: &str) -> CanonicalSchema {
     let schema = parse_schema(source).unwrap();
     let result = type_check(&schema);
     assert!(result.is_valid(), "{source}: {}", result.error_report());
+    ddl_safety::assert_create_only(&generate_migration(&schema).unwrap().sql);
     canonicalize(&schema).unwrap()
 }
 
@@ -162,13 +166,14 @@ entity Child {{ id: int primary, x: int, y: int, z: string,
 }
 
 #[test]
-fn cycles_and_self_references_are_valid_before_ddl_support() {
+fn cycles_and_self_references_generate_guarded_ddl() {
     for source in [
         "entity Node { id: int primary, parent_id: int nullable, children: [Node] via parent_id, parent: Node via parent_id, }",
         "entity A { id: int primary, b_id: int, items: [B] via a_id, } entity B { id: int primary, a_id: int, items: [A] via b_id, }",
     ] {
         let model = checked(source);
         assert!(model.storage.tables.iter().all(|t| t.foreign_keys.len()==1));
-        assert!(generate_migration(&parse_schema(source).unwrap()).is_err());
+        let sql=generate_migration(&parse_schema(source).unwrap()).unwrap().sql;
+        assert!(sql.contains("ADD CONSTRAINT"));
     }
 }

@@ -2,5 +2,5 @@
 entity Account {
     id: uuid primary,
     email: string,
-    Email: string,
+    Email: string @column("email"),
 }

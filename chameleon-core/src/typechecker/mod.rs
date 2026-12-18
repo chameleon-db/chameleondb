@@ -93,7 +93,7 @@ pub(crate) fn checked_model(
 
     // Storage names (E1-17): what the migration would create must be a
     // valid, distinct identifier. PostgreSQL truncates names longer than 63
-    // bytes and folds unquoted names to lower case.
+    // bytes.
     errors.extend(check_storage_names(schema));
 
     // Relations
@@ -122,7 +122,7 @@ pub(crate) fn checked_model(
 }
 
 /// Reject entities whose table names collide or cannot be stored, and fields
-/// whose column names collide after case folding or cannot be stored.
+/// whose column names collide after resolving overrides or cannot be stored.
 /// Exact duplicates are reported by the duplicate checks above, not here.
 fn check_storage_names(schema: &Schema) -> Vec<TypeCheckError> {
     use crate::canonical::vocabulary::{column_name, is_storable, table_name};
@@ -821,20 +821,16 @@ mod tests {
         assert!(errors.is_empty(), "{:?}", errors);
 
         let schema = crate::parse_schema(src).unwrap();
-        // S1 keeps the relation but defers DDL support until guarded constraints in S3.
         let canonical = crate::canonical::canonicalize(&schema).unwrap();
         let keys = &canonical.storage.tables[0].foreign_keys;
         assert_eq!(keys.len(), 1);
         assert_eq!(keys[0].columns, ["parent_id"]);
         assert_eq!(keys[0].referenced_table, "categories");
         assert_eq!(keys[0].referenced_columns, ["id"]);
-        assert!(matches!(
-            crate::generate_migration(&schema),
-            Err(crate::migration::MigrationError::NotYetSupported {
-                construct: "self-reference",
-                ..
-            })
-        ));
+        let ddl = crate::generate_migration(&schema).unwrap().sql;
+        assert!(
+            ddl.contains("ALTER TABLE \"categories\" ADD CONSTRAINT \"categories_parent_id_fkey\"")
+        );
     }
 
     #[test]
@@ -957,7 +953,7 @@ mod tests {
     #[test]
     fn test_fields_whose_columns_collide_or_are_too_long_are_rejected() {
         let errors = check_source(
-            "entity User {\n    id: uuid primary,\n    email: string,\n    Email: string,\n}\n",
+            "entity User {\n    id: uuid primary,\n    email: string,\n    Email: string @column(\"email\"),\n}\n",
         );
         assert!(
             errors.iter().any(|e| matches!(e, TypeCheckError::ColumnNameCollision { column, .. } if column == "email")),
@@ -993,12 +989,12 @@ mod tests {
         let sql = crate::generate_migration(&schema).unwrap().sql;
         for table in ["people", "addresses", "categories"] {
             assert!(
-                sql.contains(&format!("CREATE TABLE IF NOT EXISTS {} (", table)),
+                sql.contains(&format!("CREATE TABLE IF NOT EXISTS \"{}\" (", table)),
                 "{}",
                 sql
             );
         }
-        assert!(sql.contains("REFERENCES people(id)"), "{}", sql);
+        assert!(sql.contains("REFERENCES \"people\"(\"id\")"), "{}", sql);
     }
 
     // ADR-0016, decision 4: defaults matrix.

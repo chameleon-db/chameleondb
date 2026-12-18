@@ -250,11 +250,11 @@ func TestCLIUpgradeCHM1(t *testing.T) {
 	}
 }
 
-func TestCLIRejectsUnsupportedDDLBeforeExecution(t *testing.T) {
+func TestCLIRejectsInvalidDDLBeforeExecution(t *testing.T) {
 	p := newCLIProject(t)
 	// A table that would sort first exposes any partial DDL execution.
 	p.writeSchema(`entity Anchor { id: uuid primary, }
-entity Category { id: uuid primary, parent_id: uuid nullable, parent: Category, }`)
+entity Category { id: uuid primary, parent_id: uuid nullable, parent: Category on delete cascade, children: [Category] via parent_id, }`)
 	p.installV133Vault("clean")
 	var firstMessage string
 	check := func(flag string) {
@@ -263,8 +263,8 @@ entity Category { id: uuid primary, parent_id: uuid nullable, parent: Category, 
 		r := p.run([]string{"CHAMELEON_MODE_PASSWORD=" + cliModePassword}, "migrate", flag, "--json", "--no-input")
 		report := p.want(r, 1)
 		message := report.Errors[0].Message
-		require.Contains(t, message, "self-reference at 'categories'")
-		require.Contains(t, message, "later v1.5 stage")
+		require.Contains(t, message, "Category.parent")
+		require.Contains(t, message, "Category.children")
 		if firstMessage == "" {
 			firstMessage = message
 		}
@@ -277,7 +277,7 @@ entity Category { id: uuid primary, parent_id: uuid nullable, parent: Category, 
 	check("--dry-run")
 	check("--apply")
 
-	// Model an already-applied version from before the temporary S1 guard.
+	// The no-change path must also reject conflicting declarations.
 	v := vault.NewVault(p.dir)
 	require.NoError(t, v.SetParanoidMode("standard"))
 	source := filepath.Join(p.dir, "schemas", "app.cham")
