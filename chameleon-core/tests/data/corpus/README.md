@@ -1,8 +1,14 @@
 # PostgreSQL 16 reference corpus
 
 Each SQL file describes an empty database. Run `make corpus` from the repository
-root to check the pairs and load each example in isolation. The cycle needs
-an ALTER after both tables exist. The unsupported case also creates an index.
+root to check the pairs and load each example in isolation. The default uses
+Docker Compose. For an external test server, follow DEVELOPERS.md and grant
+the test role CREATEDB on the disposable instance. The integration suite
+creates a fresh randomly named database ending in `_test` per case and drops
+it after the test. The configured connection must also point to a `_test`
+database.
+
+The cycle needs an ALTER after both tables exist. The unsupported case also creates an index.
 
 The hand-authored expectations specify planned chm2 catalog output. S0 checks
 fixture structure and SQL loading. S5 will compare observed storage with these

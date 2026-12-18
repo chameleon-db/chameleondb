@@ -2,7 +2,7 @@
 # (chameleon/Makefile for Go, cargo for the Rust core); this file only delegates.
 
 .DEFAULT_GOAL := help
-.PHONY: help build test test-core test-go test-integration test-all sanity sanity-full clean tag
+.PHONY: corpus help build test test-core test-go test-integration test-all sanity sanity-full clean tag
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  make %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -19,6 +19,9 @@ test-core: ## Rust core tests (cargo test)
 
 test-go: ## Go unit tests (builds the Rust library first)
 	$(MAKE) -C chameleon test
+
+corpus: ## Validate and load PostgreSQL reference databases
+	$(MAKE) -C chameleon corpus
 
 test-integration: ## Go integration tests (Docker Compose or TEST_DB_EXTERNAL=1)
 	$(MAKE) -C chameleon test-integration
