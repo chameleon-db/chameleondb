@@ -35,6 +35,9 @@ pub enum SqlParam {
 pub struct GeneratedSQL {
     /// The main SELECT query
     pub main_query: String,
+    /// Includes may require extra parent fields hidden from the projection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_query: Option<String>,
     /// Eager loading queries (one per include level)
     /// Each tuple is (relation_name, sql)
     pub eager_queries: Vec<(String, String)>,
@@ -44,6 +47,17 @@ pub struct GeneratedSQL {
     /// Parameters of each eager query, parallel to `eager_queries`
     #[serde(default)]
     pub eager_params: Vec<Vec<SqlParam>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eager_batches: Vec<EagerBatch>,
+}
+
+/// The executor appends only numbered placeholders to this prefix.
+/// Physical identifiers never need to be parsed or rewritten.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EagerBatch {
+    pub target: String,
+    pub fields: Vec<String>,
+    pub prefix: String,
 }
 
 /// Collects parameters while a statement is built.
@@ -67,19 +81,39 @@ pub fn generate_sql(query: &Query, schema: &Schema) -> Result<GeneratedSQL, SqlG
     // Validate every identifier before any SQL is produced.
     validate_query(query, entity, schema)?;
 
-    // Build main query
+    let eager = build_eager_queries(&query.entity, &query.includes, schema)?;
     let mut params = Params::default();
     let main_query = build_main_query(query, entity, schema, &mut params)?;
-
-    // Build eager loading queries
-    let (eager_queries, eager_params) =
-        build_eager_queries(&query.entity, &query.includes, schema)?;
+    let mut expanded = query.clone();
+    if !query.select_fields.is_empty() {
+        for ((path, _), batch) in eager.queries.iter().zip(&eager.batches) {
+            if !path.contains('.') {
+                for field in &batch.fields {
+                    if !expanded.select_fields.contains(field) {
+                        expanded.select_fields.push(field.clone());
+                    }
+                }
+            }
+        }
+    }
+    let execution_query = if expanded.select_fields != query.select_fields {
+        Some(build_main_query(
+            &expanded,
+            entity,
+            schema,
+            &mut Params::default(),
+        )?)
+    } else {
+        None
+    };
 
     Ok(GeneratedSQL {
         main_query,
-        eager_queries,
+        execution_query,
+        eager_queries: eager.queries,
         main_params: params.0,
-        eager_params,
+        eager_params: eager.params,
+        eager_batches: eager.batches,
     })
 }
 
@@ -348,7 +382,7 @@ fn build_joins<'a>(
         } else {
             format!("{table} AS {qualifier}")
         };
-        let (local, remote) = relation_columns(schema, entity, target, relation)?;
+        let (local, remote, _) = relation_columns(schema, entity, target, relation)?;
         let on = local
             .iter()
             .zip(remote)
@@ -534,7 +568,13 @@ fn build_order_by(
 
 // ─── EAGER QUERIES ───
 
-type EagerQueries = (Vec<(String, String)>, Vec<Vec<SqlParam>>);
+#[derive(Default)]
+struct EagerQueries {
+    queries: Vec<(String, String)>,
+    params: Vec<Vec<SqlParam>>,
+    batches: Vec<EagerBatch>,
+    processed: BTreeSet<String>,
+}
 
 /// Build eager loading queries
 fn build_eager_queries(
@@ -542,23 +582,12 @@ fn build_eager_queries(
     includes: &[crate::query::IncludePath],
     schema: &Schema,
 ) -> Result<EagerQueries, SqlGenError> {
-    let mut queries = Vec::new();
-    let mut params = Vec::new();
-    let mut processed: Vec<String> = Vec::new();
-
+    let mut eager = EagerQueries::default();
     for include in includes {
-        build_eager_query_for_path(
-            root_entity,
-            &include.path,
-            "",
-            schema,
-            &mut queries,
-            &mut params,
-            &mut processed,
-        )?;
+        build_eager_query_for_path(root_entity, &include.path, "", schema, &mut eager)?;
     }
 
-    Ok((queries, params))
+    Ok(eager)
 }
 
 /// Build a single eager loading query for a given path
@@ -567,9 +596,7 @@ fn build_eager_query_for_path(
     path: &[String],
     parent_path: &str,
     schema: &Schema,
-    queries: &mut Vec<(String, String)>,
-    params: &mut Vec<Vec<SqlParam>>,
-    processed: &mut Vec<String>,
+    eager: &mut EagerQueries,
 ) -> Result<(), SqlGenError> {
     if path.is_empty() {
         return Ok(());
@@ -586,35 +613,46 @@ fn build_eager_query_for_path(
     let relation = require_relation(entity, rel_name)?;
 
     // Skip if already processed, but continue processing deeper paths
-    if !processed.contains(&full_path) {
+    if eager.processed.insert(full_path.clone()) {
         let target_entity = require_entity(schema, &relation.target_entity)?;
         let target_table = table_for(schema, target_entity)?;
         let columns = build_select_columns(&target_table, target_entity, false, &[])?;
-        let (local, remote) = relation_columns(schema, entity, target_entity, relation)?;
-        let primary = entity.primary_fields();
-        let [id] = primary.as_slice() else {
-            return Err(SqlGenError::UnsupportedParentKey(entity.name.clone()));
-        };
-        let id = column_for(entity, id)?;
-        let predicate = if local.len() == 1 && local[0] == id {
-            format!("{} = ANY($1)", remote[0])
+        let (local, remote, fields) = relation_columns(schema, entity, target_entity, relation)?;
+        let lhs = if remote.len() == 1 {
+            remote[0].clone()
         } else {
-            let lhs = if remote.len() == 1 {
-                remote[0].clone()
-            } else {
-                format!("({})", remote.join(", "))
-            };
-            format!(
-                "{lhs} IN (SELECT {} FROM {} WHERE {id} = ANY($1))",
-                local.join(", "),
-                table_for(schema, entity)?
-            )
+            format!("({})", remote.join(", "))
         };
-        let sql = format!("SELECT {columns}\nFROM {target_table}\nWHERE {predicate}");
-
-        queries.push((full_path.clone(), sql));
-        params.push(vec![SqlParam::ParentIds]);
-        processed.push(full_path.clone());
+        let select = format!("SELECT {columns}\nFROM {target_table}\nWHERE {lhs}");
+        let prefix = format!("{select} IN (");
+        // Preserve the single-key preview contract. Composite and keyless
+        // parents expose one example tuple in relation order.
+        let (sql, count) = if let [field] = entity.primary_fields().as_slice() {
+            let pk = column_for(entity, field)?;
+            let sql = if local.len() == 1 && local[0] == pk {
+                format!("{select} = ANY($1)")
+            } else {
+                format!(
+                    "{prefix}SELECT {} FROM {} WHERE {pk} = ANY($1))",
+                    local.join(", "),
+                    table_for(schema, entity)?
+                )
+            };
+            (sql, 1)
+        } else {
+            let args = (1..=fields.len())
+                .map(|n| format!("${}", n))
+                .collect::<Vec<_>>()
+                .join(", ");
+            (format!("{prefix}({args}))"), fields.len())
+        };
+        eager.queries.push((full_path.clone(), sql));
+        eager.params.push(vec![SqlParam::ParentIds; count]);
+        eager.batches.push(EagerBatch {
+            target: target_entity.name.clone(),
+            fields,
+            prefix,
+        });
     }
 
     // Process deeper paths
@@ -624,22 +662,21 @@ fn build_eager_query_for_path(
             &path[1..],
             &full_path,
             schema,
-            queries,
-            params,
-            processed,
+            eager,
         )?;
     }
 
     Ok(())
 }
 
-/// Return paired physical columns in navigation order, for JOIN and Include.
+type RelationColumns = (Vec<String>, Vec<String>, Vec<String>);
+/// Return paired physical columns and the logical source fields in navigation order, for JOIN and Include.
 fn relation_columns(
     schema: &Schema,
     entity: &Entity,
     target: &Entity,
     relation: &Relation,
-) -> Result<(Vec<String>, Vec<String>), SqlGenError> {
+) -> Result<RelationColumns, SqlGenError> {
     let key = schema.relation_key(entity, relation).map_err(|e| match e {
         BelongsToKeyError::Missing => SqlGenError::MissingForeignKey {
             entity: entity.name.clone(),
@@ -673,6 +710,7 @@ fn relation_columns(
             .iter()
             .map(|s| column_for(target, s))
             .collect::<Result<_, _>>()?,
+        local,
     ))
 }
 
@@ -701,16 +739,11 @@ pub enum SqlGenError {
     InvalidPath(String),
     UnsupportedPath(String),
     UnsupportedOperator(String),
-    UnsupportedParentKey(String),
 }
 
 impl std::fmt::Display for SqlGenError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SqlGenError::UnsupportedParentKey(name) => write!(
-                f,
-                "Include currently requires a single primary key column on {name}"
-            ),
             SqlGenError::UnknownEntity(name) => write!(f, "Unknown entity: {}", name),
             SqlGenError::UnknownRelation { entity, relation } => {
                 write!(f, "Unknown relation '{}' in entity '{}'", relation, entity)
