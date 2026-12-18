@@ -29,6 +29,10 @@ test-integration: ## Go integration tests (Docker Compose or TEST_DB_EXTERNAL=1)
 test-all: test-core ## Rust tests plus all Go tests, integration included
 	$(MAKE) -C chameleon test-all
 
+.PHONY: check-runtime-identity
+check-runtime-identity: ## Check for hard-coded row identity (ADR-0019)
+	bash scripts/check-runtime-identity.sh
+
 sanity: ## Run what PR CI runs, offline: clippy, rustfmt, tests, gofmt, go vet (no Docker)
 	./scripts/sanity.sh
 

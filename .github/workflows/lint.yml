@@ -28,6 +28,9 @@ jobs:
         with:
           components: clippy
 
+      - name: Check runtime identity (ADR-0019)
+        run: make check-runtime-identity
+
       - name: Clippy (default-deny lints are errors)
         working-directory: chameleon-core
         run: cargo clippy --locked --all-targets

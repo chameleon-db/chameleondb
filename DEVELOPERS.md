@@ -137,13 +137,13 @@ make sanity        # offline, no Docker, about a minute the first time
 make sanity-full   # also integration tests (Docker) and dependency audits
 ```
 
-`make sanity` runs what pull-request CI runs: `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `gofmt`, `go vet` and the Go unit tests. It runs every step and lists the failures at the end; `SANITY_VERBOSE=1` streams the output of each step. `make sanity-full` adds `make test-integration` (needs Docker) and the audits (`cargo audit` if installed, and `govulncheck`, which needs network access). The list lives in `scripts/sanity.sh`; keep it in step with `.github/workflows/lint.yml` and `coverage.yml`.
+`make sanity` runs the ADR-0019 literal check (`make check-runtime-identity`), `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `gofmt`, `go vet` and the Go unit tests. It runs every step and lists the failures at the end; `SANITY_VERBOSE=1` streams the output of each step. `make sanity-full` adds `make test-integration` (needs Docker) and the audits (`cargo audit` if installed, and `govulncheck`, which needs network access). The list lives in `scripts/sanity.sh`; keep it in step with `.github/workflows/lint.yml` and `coverage.yml`.
 
 CI (`.github/workflows/lint.yml`) runs these on every pull request:
 
 | Check | Kind | Notes |
 |---|---|---|
-| `Rust clippy` (`cargo clippy --all-targets`) | required | Fails on any error (default-deny lints). Warnings are reported, not yet fatal. |
+| `Rust clippy` (`make check-runtime-identity` and `cargo clippy --all-targets`) | required | Fails on any error (default-deny lints). Warnings are reported, not yet fatal. |
 | `Go lint` (`gofmt -l`, `go vet ./...`) | required | |
 | `Rust format (non-blocking)` | non-blocking | `cargo fmt --check` does not pass on the current tree; a formatting-only change is pending. |
 | `Dependency audit (non-blocking)` | non-blocking | `cargo audit` and `govulncheck`. Read the result; it does not fail the run yet. |
