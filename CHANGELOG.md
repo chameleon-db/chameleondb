@@ -8,6 +8,11 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Introspection
+- PostgreSQL introspection now emits `naming exact`, ordered composite keys,
+  belongs-to relations, supported defaults and arrays. Inferred names retain
+  plural suffixes. JSON adds `foreign_keys` and `unsupported` arrays.
+
 ### Breaking changes
 - Building from source or using the Go library now requires Go 1.26.12 or newer.
 - v1.5 quotes identifiers and preserves case. PostgreSQL folded an unquoted

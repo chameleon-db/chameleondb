@@ -87,7 +87,7 @@ Query filters on `timestamp`, `date` and `json` values are limited; see backlog 
 
 ## Introspection
 
-`chameleon introspect` suggests a type for each column of an existing database. It reads `information_schema.columns.data_type` only, so lengths and precision (`varchar(n)`, `numeric(p,s)`) are not seen.
+`chameleon introspect` suggests a type for each column of an existing database. It reads PostgreSQL catalog types. Arrays of mapped types use `[T]`. Length or precision on `varchar(n)` and `numeric(p,s)` triggers a warning because the DSL cannot retain those limits. Supported literal defaults, `now()`, `CURRENT_TIMESTAMP` and `gen_random_uuid()` are translated to DSL defaults. A generated column or an unrecognized default gets a warning in the file. Expressions are never executed.
 
 | PostgreSQL | Suggested type | Warning |
 |---|---|---|

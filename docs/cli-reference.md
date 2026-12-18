@@ -102,7 +102,7 @@ The exit code is the same with and without `--json`.
 | `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
 | `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`, optional `older_format`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
 | `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `differences` (optional string array), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
-| `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
+| `introspect` | `foreign_keys`, `unsupported` (v1.5), `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
@@ -194,7 +194,38 @@ The default table naming rule in `chameleon-core/src/sql/naming.rs` has two step
 
 `validate` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same physical column (for example, `email` and `Email` with `@column("email")` on the latter), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
 
-`introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
+## PostgreSQL introspection on the v1.5 development branch
+
+`chameleon introspect` reads public tables in a read-only PostgreSQL catalog
+snapshot. Tested on PostgreSQL 16. It reads column order and nullability,
+supported types and defaults, ordered primary and unique constraints, and
+foreign keys with their referenced columns and actions. A composite unique
+constraint stays one key. The command does not recover logical names.
+
+The generated file uses `naming exact;`. Table names become PascalCase
+(`order_items` becomes `OrderItems`). An `@table` override preserves spelling
+when exact naming would change it. Valid field identifiers stay unchanged.
+Other columns get an ASCII alias and `@column`. Collisions get numbered
+suffixes. A physical name containing a double quote fails generation.
+Each supported foreign key generates a belongs-to relation. A single column
+like `author_id` suggests `author` if available. Otherwise the name combines
+the referenced table, `_by_` and the key columns. No inverse collection is
+inferred. PostgreSQL cannot distinguish omitted actions from explicit
+`NO ACTION`. Both appear as null in JSON and are omitted in the file.
+
+The version 1 JSON envelope adds two arrays to `data`.
+- `foreign_keys` contains `table`, `columns`, `referenced_table`,
+  `referenced_columns`, `on_delete` and `on_update` for each supported key.
+- `unsupported` lists `construct`, `detail` and `path` in path and construct
+  order. It covers checks, exclusion constraints, partial indexes, deferrable
+  foreign keys, `MATCH FULL` and column lists on `SET NULL` or `SET DEFAULT`.
+  These objects are omitted from the generated constraints.
+
+Review warnings before using the result. A table without a primary key is
+readable from the catalog, but its generated entity currently fails validation.
+Type suggestions and unrepresentable defaults can also require manual edits.
+The six constraint and index codes do not cover such column-level limitations.
+This is a subset of the catalog. Standalone non-partial indexes are outside it.
 
 ## Ordered keys and relations on the v1.5 development branch
 

@@ -10,10 +10,20 @@ database.
 
 The cycle needs an ALTER after both tables exist. The unsupported case also creates an index.
 
-The hand-authored expectations specify planned chm2 catalog output. S0 checks
-fixture structure and SQL loading. S5 will compare observed storage with these
-expectations and with storage regenerated through the DSL. Logical names belong
-to declared schemas only. Report every expectation change in the stage handoff.
+S5 compares every hand-authored `chm2` catalog projection, including the
+unsupported list, against a read-only snapshot of public tables. The reader
+uses PostgreSQL catalogs for column positions, types, nullability, defaults,
+ordered keys and actions. The generated `naming exact;` file uses PascalCase
+table names without singularization, preserves valid field names and uses
+overrides for physical spellings. It infers belongs-to names from a single
+`_id` column or the target and key columns. Logical names cannot be recovered.
+
+Each supported round trip reads the database twice, checks byte equality of
+the generated files and compares canonical storage in observed mode. The
+`keyless` projection is checked. Only its DSL round trip is explicitly pending
+the declaration decision. The six codes below cover constraints and indexes.
+Types and defaults without a canonical mapping currently fail projection.
+Report every expectation change in the stage handoff.
 
 Sort tables and columns by name, unique keys and foreign keys lexicographically
 by their column lists, and unsupported entries by (path, construct). Preserve

@@ -25,8 +25,8 @@ for explicit actions and composite relations construct model values directly.
 | `rejected/*.cham` | `rejected_schemas_fail_with_the_declared_error` | Inputs that have no canonical form; the first line is `// expect-error: <text>`. |
 | `roundtrip/schema.cham` | Go `TestCanonicalRoundTrip` | Schema S of the round-trip experiment. |
 | `roundtrip/introspected.cham`, `roundtrip/catalog.json` | Go `TestCanonicalRoundTrip` | What PostgreSQL 16 returns after migrating S: the `.cham` written by introspection, and the raw catalog values. |
-| `roundtrip/differences.txt` | Rust `roundtrip_differences_are_the_documented_ones` | Storage differences between canonical(S) and canonical(introspected). Each one is explained in the report. |
-| `roundtrip/foreign.sql`, `foreign-*.{cham,json}` | Go `TestCanonicalForeignTable`, Rust `foreign_table_canonical_form_is_recorded` | A hand-written table outside the subset and what the introspection path makes of it. Evidence of losses, not desired behaviour. |
+| `roundtrip/differences.txt` | Rust `roundtrip_differences_are_the_documented_ones` | Storage differences between canonical(S) and canonical(introspected). Empty since S5. |
+| `roundtrip/foreign.sql`, `foreign-*.{cham,json}` | Go `TestCanonicalForeignTable`, Rust `foreign_table_canonical_form_is_recorded` | A hand-written table outside the subset and what the introspection path makes of it. The ordered unique key survives. Review type and generation warnings. |
 
 The Rust tests run with `cargo test` in `chameleon-core`. The Go tests need PostgreSQL 16 (`make test-integration`).
 
