@@ -1,7 +1,8 @@
 use super::type_map::{to_postgres_default, to_postgres_type};
-use crate::ast::{Entity, RelationKind, Schema};
+use crate::ast::{Entity, Schema};
+use crate::canonical::Table;
 use crate::canonical::{canonicalize, CanonicalSchema};
-use crate::sql::naming::entity_to_table;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Create-only migration output
 #[derive(Debug, Clone, PartialEq)]
@@ -24,17 +25,20 @@ pub fn generate_migration(schema: &Schema) -> Result<Migration, MigrationError> 
     let canonical =
         canonicalize(schema).map_err(|e| MigrationError::InvalidSchema(e.to_string()))?;
 
-    // 1. Resolve creation order (dependencies first)
-    let order = resolve_creation_order(schema)?;
-
-    // 2. Generate CREATE TABLE for each entity in order
+    let order = resolve_creation_order(&canonical)?;
+    let names: BTreeMap<_, _> = canonical
+        .logical
+        .entities
+        .iter()
+        .map(|e| (&e.table, &e.name))
+        .collect();
     let mut statements = Vec::new();
-    for entity_name in &order {
-        let entity = schema
-            .get_entity(entity_name)
-            .ok_or_else(|| MigrationError::UnknownEntity(entity_name.clone()))?;
-        let sql = generate_create_table(entity, &canonical)?;
-        statements.push((entity_name.clone(), sql));
+    for table in order {
+        let entity = names
+            .get(&table.name)
+            .and_then(|name| schema.get_entity(name))
+            .ok_or_else(|| MigrationError::UnknownEntity(table.name.clone()))?;
+        statements.push((entity.name.clone(), generate_create_table(entity, table)));
     }
 
     // 3. Build the script. It is create-only: it never drops, truncates or
@@ -49,11 +53,8 @@ pub fn generate_migration(schema: &Schema) -> Result<Migration, MigrationError> 
 }
 
 /// Generate a single CREATE TABLE statement
-fn generate_create_table(
-    entity: &Entity,
-    canonical: &CanonicalSchema,
-) -> Result<String, MigrationError> {
-    let table_name = entity_to_table(&entity.name);
+fn generate_create_table(entity: &Entity, table: &Table) -> String {
+    let table_name = &table.name;
     let mut columns = Vec::new();
     let mut constraints = Vec::new();
 
@@ -88,23 +89,13 @@ fn generate_create_table(
         columns.push(col);
     }
 
-    // Foreign keys: a has-many relation `Owner.items: [Item] via owner_id`
-    // puts a key on Item's table that references Owner's primary key. The
-    // canonical table lists them sorted and without duplicates.
-    if let Some(table) = canonical
-        .storage
-        .tables
-        .iter()
-        .find(|t| t.name == table_name)
-    {
-        for fk in &table.foreign_keys {
-            constraints.push(format!(
-                "    FOREIGN KEY ({}) REFERENCES {}({})",
-                fk.columns.join(", "),
-                fk.referenced_table,
-                fk.referenced_columns.join(", ")
-            ));
-        }
+    for fk in &table.foreign_keys {
+        constraints.push(format!(
+            "    FOREIGN KEY ({}) REFERENCES {}({})",
+            fk.columns.join(", "),
+            fk.referenced_table,
+            fk.referenced_columns.join(", ")
+        ));
     }
 
     constraints.sort();
@@ -113,78 +104,114 @@ fn generate_create_table(
     let mut all_parts = columns;
     all_parts.extend(constraints);
 
-    Ok(format!(
+    format!(
         "CREATE TABLE IF NOT EXISTS {} (\n{}\n);",
         table_name,
         all_parts.join(",\n")
-    ))
+    )
 }
 
-/// Resolve entity creation order using topological sort
-/// Entities referenced by FKs must be created first
-fn resolve_creation_order(schema: &Schema) -> Result<Vec<String>, MigrationError> {
+// PostgreSQL 16 pg_get_keywords() categories R and T cannot serve as
+// unquoted column or table names. Remove this guard with S3 quoting.
+const NEEDS_QUOTES: &str = "all analyse analyze and any array as asc asymmetric authorization binary both
+case cast check collate collation column concurrently constraint create cross current_catalog current_date
+current_role current_schema current_time current_timestamp current_user default deferrable desc distinct do
+else end except false fetch for foreign freeze from full grant group having ilike in initially inner intersect
+into is isnull join lateral leading left like limit localtime localtimestamp natural not notnull null offset
+on only or order outer overlaps placing primary references returning right select session_user similar some
+symmetric system_user table tablesample then to trailing true union unique user using variadic verbose when where window with";
+
+fn check_ddl(table: &Table) -> Result<(), MigrationError> {
+    let reject = |construct| MigrationError::NotYetSupported {
+        construct,
+        path: table.name.clone(),
+    };
+    if table.primary_key.len() > 1 {
+        return Err(reject("composite primary key"));
+    }
+    if table.unique.iter().any(|key| key.len() > 1) {
+        return Err(reject("composite unique"));
+    }
+    if table
+        .foreign_keys
+        .iter()
+        .any(|fk| fk.on_delete.is_some() || fk.on_update.is_some())
+    {
+        return Err(reject("referential action"));
+    }
+    for name in std::iter::once(&table.name).chain(table.columns.iter().map(|c| &c.name)) {
+        if NEEDS_QUOTES
+            .split_whitespace()
+            .any(|keyword| keyword == name)
+            || !name.is_ascii()
+            || name.to_ascii_lowercase() != *name
+        {
+            return Err(MigrationError::NotYetSupported {
+                construct: "quoted identifier",
+                path: if name == &table.name {
+                    name.clone()
+                } else {
+                    format!("{}.{}", table.name, name)
+                },
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Kahn's algorithm with a sorted ready set. Count each referencing edge
+/// once, including multiple constraints pointing to the same table.
+fn resolve_creation_order(schema: &CanonicalSchema) -> Result<Vec<&Table>, MigrationError> {
+    let mut ready = BTreeSet::new();
+    let mut pending = BTreeMap::new();
+    let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for table in &schema.storage.tables {
+        check_ddl(table)?;
+        let name = table.name.as_str();
+        pending.insert(name, (table, table.foreign_keys.len()));
+        if table.foreign_keys.is_empty() {
+            ready.insert(name);
+        }
+        for fk in &table.foreign_keys {
+            if fk.referenced_table == name {
+                return Err(MigrationError::NotYetSupported {
+                    construct: "self-reference",
+                    path: name.into(),
+                });
+            }
+            children.entry(&fk.referenced_table).or_default().push(name);
+        }
+    }
     let mut order = Vec::new();
-    let mut visited = Vec::new();
-    let mut in_stack = Vec::new();
-
-    for entity in &schema.entities {
-        if !visited.contains(&entity.name) {
-            topo_sort(
-                schema,
-                &entity.name,
-                &mut order,
-                &mut visited,
-                &mut in_stack,
-            )?;
+    while let Some(name) = ready.pop_first() {
+        if let Some((table, _)) = pending.remove(name) {
+            order.push(table);
         }
-    }
-
-    Ok(order)
-}
-
-/// Topological sort via DFS
-fn topo_sort(
-    schema: &Schema,
-    current: &str,
-    order: &mut Vec<String>,
-    visited: &mut Vec<String>,
-    in_stack: &mut Vec<String>,
-) -> Result<(), MigrationError> {
-    if in_stack.contains(&current.to_string()) {
-        return Err(MigrationError::CircularDependency(current.to_string()));
-    }
-
-    if visited.contains(&current.to_string()) {
-        return Ok(());
-    }
-
-    in_stack.push(current.to_string());
-
-    // Find all entities that have a HasMany relation pointing to this entity
-    // Those are the dependencies - they must be created first
-    for other_entity in &schema.entities {
-        if other_entity.name == current {
-            continue;
-        }
-        for relation in other_entity.sorted_relations() {
-            if relation.kind == RelationKind::HasMany && relation.target_entity == current {
-                // other_entity has HasMany to current, so other_entity must be created first
-                topo_sort(schema, &other_entity.name, order, visited, in_stack)?;
+        for child in children.remove(name).unwrap_or_default() {
+            if let Some((_, count)) = pending.get_mut(child) {
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert(child);
+                }
             }
         }
     }
-
-    in_stack.pop();
-    visited.push(current.to_string());
-    order.push(current.to_string());
-
-    Ok(())
+    if let Some((name, _)) = pending.first_key_value() {
+        return Err(MigrationError::NotYetSupported {
+            construct: "foreign key cycle",
+            path: name.to_string(),
+        });
+    }
+    Ok(order)
 }
 
 /// Migration errors
 #[derive(Debug, Clone, PartialEq)]
 pub enum MigrationError {
-    CircularDependency(String),
+    NotYetSupported {
+        construct: &'static str,
+        path: String,
+    },
     UnknownEntity(String),
     /// The schema has no canonical form (for example, a has-many relation
     /// on an entity without a primary key).
@@ -194,11 +221,80 @@ pub enum MigrationError {
 impl std::fmt::Display for MigrationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            MigrationError::CircularDependency(name) => {
-                write!(f, "Circular dependency detected at '{}'", name)
+            MigrationError::NotYetSupported { construct, path } => {
+                write!(f, "migration does not yet support {construct} at {path}")
             }
             MigrationError::UnknownEntity(name) => write!(f, "Unknown entity: '{}'", name),
             MigrationError::InvalidSchema(reason) => write!(f, "Invalid schema: {}", reason),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canonical::{canonicalize_source, Action};
+    use crate::parse_schema;
+
+    #[test]
+    fn guard_incomplete_ddl_before_rendering() {
+        let mut c = canonicalize_source(include_str!(
+            "../../tests/data/canonical/vectors/009-belongs-to.cham"
+        ))
+        .unwrap();
+        let child = &mut c.storage.tables[0];
+        child.unique.push(vec!["writer_id".into(), "id".into()]);
+        assert!(matches!(
+            check_ddl(child),
+            Err(MigrationError::NotYetSupported {
+                construct: "composite unique",
+                ..
+            })
+        ));
+        child.unique.clear();
+        child.primary_key.push("writer_id".into());
+        assert!(matches!(
+            check_ddl(child),
+            Err(MigrationError::NotYetSupported {
+                construct: "composite primary key",
+                ..
+            })
+        ));
+        child.primary_key.pop();
+        child.foreign_keys[0].on_update = Some(Action::Cascade);
+        assert!(matches!(
+            check_ddl(child),
+            Err(MigrationError::NotYetSupported {
+                construct: "referential action",
+                ..
+            })
+        ));
+        let reserved = parse_schema("entity A { id: uuid primary, }").unwrap();
+        assert!(matches!(
+            generate_migration(&reserved),
+            Err(MigrationError::NotYetSupported {
+                construct: "quoted identifier",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn dependencies_precede_children_with_stable_ties() {
+        let source = include_str!("../../tests/data/canonical/vectors/009-belongs-to.cham");
+        let extra = "entity Book { id: uuid primary, }";
+        for input in [format!("{source}\n{extra}"), format!("{extra}\n{source}")] {
+            let ddl = generate_migration(&parse_schema(&input).unwrap()).unwrap();
+            assert_eq!(
+                ddl.statements
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>(),
+                ["Book", "Writer", "Article"]
+            );
+            assert!(ddl
+                .sql
+                .contains("FOREIGN KEY (writer_id) REFERENCES writers(id)"));
         }
     }
 }

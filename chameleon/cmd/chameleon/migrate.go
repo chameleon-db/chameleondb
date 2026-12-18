@@ -297,6 +297,14 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 
 		printSuccess("Schema loaded and validated")
 
+		// Preflight the complete DDL before changing the vault or returning up to date.
+		printInfo("Generating migration SQL...")
+		migrationSQL, err := eng.GenerateMigration()
+		if err != nil {
+			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "generate"})
+			return cliout.Errorf(cliout.CodeInternal, "failed to generate migration: %w", err)
+		}
+
 		// The merged schema is saved for vault registration and for 'verify'.
 		// A preview works on a temporary copy and leaves the saved one alone.
 		mergedSchemaPath := cfg.Schema.MergedOutput
@@ -338,7 +346,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 			return cliout.Errorf(cliout.CodeInternal, "failed to load current state: %w", err)
 		}
 
-		// Versions registered before v1.4.0 have no schema digest. An apply
+		// Versions with missing or chm1 digests need a refresh. An apply
 		// records them now (the integrity check above has passed); a preview
 		// computes them in memory and writes nothing.
 		if !preview {
@@ -386,13 +394,6 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		report.PendingUnapplied = hasPendingUnappliedVersion
 		report.Summary = changesSummary
 
-		// Generate migration
-		printInfo("Generating migration SQL...")
-		migrationSQL, err := eng.GenerateMigration()
-		if err != nil {
-			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "generate"})
-			return cliout.Errorf(cliout.CodeInternal, "failed to generate migration: %w", err)
-		}
 		printSuccess("Migration SQL generated")
 		report.SQL = migrationSQL
 
@@ -620,7 +621,7 @@ type migrateReport struct {
 	// Hash is the SHA-256 of the registered snapshot's bytes.
 	Hash string `json:"hash,omitempty"`
 	// SchemaDigest is the canonical digest of the registered version
-	// ("chm1:sha256:<hex>"), its identity. Since v1.4.0.
+	// ("chm2:sha256:<hex>"), its identity. Since v1.4.0.
 	SchemaDigest string `json:"schema_digest,omitempty"`
 	DurationMs   int64  `json:"duration_ms,omitempty"`
 }

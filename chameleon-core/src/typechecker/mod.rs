@@ -800,14 +800,20 @@ mod tests {
         assert!(errors.is_empty(), "{:?}", errors);
 
         let schema = crate::parse_schema(src).unwrap();
-        let migration = crate::generate_migration(&schema).unwrap();
-        assert!(
-            migration
-                .sql
-                .contains("FOREIGN KEY (parent_id) REFERENCES categories(id)"),
-            "{}",
-            migration.sql
-        );
+        // S1 keeps the relation but defers DDL support until guarded constraints in S3.
+        let canonical = crate::canonical::canonicalize(&schema).unwrap();
+        let keys = &canonical.storage.tables[0].foreign_keys;
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].columns, ["parent_id"]);
+        assert_eq!(keys[0].referenced_table, "categories");
+        assert_eq!(keys[0].referenced_columns, ["id"]);
+        assert!(matches!(
+            crate::generate_migration(&schema),
+            Err(crate::migration::MigrationError::NotYetSupported {
+                construct: "self-reference",
+                ..
+            })
+        ));
     }
 
     #[test]
