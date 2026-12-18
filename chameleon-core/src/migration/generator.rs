@@ -222,7 +222,11 @@ impl std::fmt::Display for MigrationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MigrationError::NotYetSupported { construct, path } => {
-                write!(f, "migration does not yet support {construct} at {path}")
+                write!(
+                    f,
+                    "ChameleonDB cannot yet generate DDL for {construct} at '{path}'. \
+                     Support is planned for a later v1.5 stage."
+                )
             }
             MigrationError::UnknownEntity(name) => write!(f, "Unknown entity: '{}'", name),
             MigrationError::InvalidSchema(reason) => write!(f, "Invalid schema: {}", reason),
@@ -236,6 +240,23 @@ mod tests {
     use crate::canonical::{canonicalize_source, Action};
     use crate::parse_schema;
 
+    fn assert_limitation(error: MigrationError, expected: &'static str, path: &str) {
+        assert_eq!(
+            error,
+            MigrationError::NotYetSupported {
+                construct: expected,
+                path: path.into()
+            }
+        );
+        let message = error.to_string();
+        println!("{message}");
+        let expected_message = format!(
+            "ChameleonDB cannot yet generate DDL for {expected} at '{path}'. \
+             Support is planned for a later v1.5 stage."
+        );
+        assert_eq!(message, expected_message);
+    }
+
     #[test]
     fn guard_incomplete_ddl_before_rendering() {
         let mut c = canonicalize_source(include_str!(
@@ -244,39 +265,42 @@ mod tests {
         .unwrap();
         let child = &mut c.storage.tables[0];
         child.unique.push(vec!["writer_id".into(), "id".into()]);
-        assert!(matches!(
-            check_ddl(child),
-            Err(MigrationError::NotYetSupported {
-                construct: "composite unique",
-                ..
-            })
-        ));
+        assert_limitation(
+            check_ddl(child).unwrap_err(),
+            "composite unique",
+            "articles",
+        );
         child.unique.clear();
         child.primary_key.push("writer_id".into());
-        assert!(matches!(
-            check_ddl(child),
-            Err(MigrationError::NotYetSupported {
-                construct: "composite primary key",
-                ..
-            })
-        ));
+        assert_limitation(
+            check_ddl(child).unwrap_err(),
+            "composite primary key",
+            "articles",
+        );
         child.primary_key.pop();
         child.foreign_keys[0].on_update = Some(Action::Cascade);
-        assert!(matches!(
-            check_ddl(child),
-            Err(MigrationError::NotYetSupported {
-                construct: "referential action",
-                ..
-            })
-        ));
-        let reserved = parse_schema("entity A { id: uuid primary, }").unwrap();
-        assert!(matches!(
-            generate_migration(&reserved),
-            Err(MigrationError::NotYetSupported {
-                construct: "quoted identifier",
-                ..
-            })
-        ));
+        assert_limitation(
+            check_ddl(child).unwrap_err(),
+            "referential action",
+            "articles",
+        );
+
+        for (source, construct, path) in [
+            ("entity A { id: uuid primary, }", "quoted identifier", "as"),
+            (
+                include_str!("../../tests/data/canonical/vectors/010-self-reference.cham"),
+                "self-reference",
+                "categories",
+            ),
+            (
+                include_str!("../../tests/data/canonical/vectors/011-cycle.cham"),
+                "foreign key cycle",
+                "members",
+            ),
+        ] {
+            let schema = parse_schema(source).unwrap();
+            assert_limitation(generate_migration(&schema).unwrap_err(), construct, path);
+        }
     }
 
     #[test]

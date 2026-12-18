@@ -100,7 +100,7 @@ The exit code is the same with and without `--json`.
 |---|---|
 | `validate` | `valid` (bool), `source` (file or `project schemas`) |
 | `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
-| `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
+| `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`, optional `older_format`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
 | `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
 | `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
@@ -119,7 +119,7 @@ A digest identifies content. It is not a signature: whoever can rewrite a schema
 
 Renaming a relation (`posts` → `articles`) changes the digest and creates a new version, although the database does not change, because code that uses the relation by name must change too.
 
-**Vaults with chm1 digests.** On the v1.5 development branch, `verify` identifies older entries and includes `older_format: true` alongside their recorded digest in JSON. Comparisons use a digest computed in memory from the verified snapshot. On the first eligible `migrate --apply`, the vault records the new digest or the reason it could not compute one. The previous digest goes into the integrity log. Snapshot bytes and content hashes stay unchanged.
+**Vaults with chm1 digests.** On the v1.5 development branch, `verify` identifies older entries and includes `data.versions[].older_format` (boolean) only when true, alongside the recorded digest. This additive field keeps `schema_version` at 1. Comparisons use a digest computed in memory from the verified snapshot. On the first eligible `migrate --apply`, the vault records the new digest or the reason it could not compute one. The previous digest goes into the integrity log. Snapshot bytes and content hashes stay unchanged.
 
 **Vaults written before v1.4.0** have no digests. `migrate --apply` records them, once, before it compares the schema: for each version whose snapshot passes its content hash it adds `schema_digest`, or `schema_digest_error` with the reason when the snapshot no longer parses with this version (for example a string default with an escape that is now rejected); `hash` is kept. Each recorded value is written to `.chameleon/vault/integrity.log` as a `[DIGEST]` line with the version's hash. A version whose snapshot fails its content hash is not touched (and `migrate` stops at the integrity check anyway). Previews (`migrate`, `--check`, `--dry-run`), `status` and `verify` compute missing digests in memory and write nothing. When either side of a comparison has no digest, it falls back to the content hash.
 
