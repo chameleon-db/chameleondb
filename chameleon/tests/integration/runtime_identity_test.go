@@ -125,3 +125,42 @@ func TestRuntimeSingleMappedUUID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, deleted.Affected)
 }
+
+func TestRuntimeEagerPlanErrors(t *testing.T) {
+	p := newCLIProject(t)
+	p.writeSchema(`entity Parent { code:int primary, children:[Child] via parent_code, }
+ entity Child { number:int primary, parent_code:int, }`)
+	applyDDL(t, p)
+	e, err := engine.NewEngineAt(p.dir)
+	require.NoError(t, err)
+	defer e.Close()
+	ctx := t.Context()
+	require.NoError(t, e.Connect(ctx, testConfig()))
+	_, err = e.Insert("Parent").Set("code", 1).Execute(ctx)
+	require.NoError(t, err)
+	qb := e.Query("Parent").Include("children")
+	executor := engine.NewExecutor(e.Connector())
+	for _, tc := range []struct {
+		name, want string
+		change     func(*engine.GeneratedSQL)
+	}{
+		{"missing batch", "invalid eager query format", func(g *engine.GeneratedSQL) { g.EagerBatches = nil }},
+		{"missing target", "unknown entity", func(g *engine.GeneratedSQL) { g.EagerBatches[0].Target = "Unknown" }},
+		{"missing parent field", "missing relation field", func(g *engine.GeneratedSQL) { g.EagerBatches[0].Fields = []string{"absent"} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := qb.ToSQL()
+			require.NoError(t, err)
+			tc.change(plan)
+			result, err := executor.Execute(ctx, qb, plan)
+			require.ErrorContains(t, err, tc.want)
+			require.Nil(t, result)
+		})
+	}
+	// A valid plan can outlive its target table name.
+	_, err = e.Connector().Pool().Exec(ctx, `ALTER TABLE children RENAME TO moved_children`)
+	require.NoError(t, err)
+	result, err := qb.Execute(ctx)
+	require.ErrorContains(t, err, "eager query 'children'")
+	require.Nil(t, result)
+}

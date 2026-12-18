@@ -47,3 +47,34 @@ func TestRuntimeNamingDirectMutations(t *testing.T) {
 		require.ErrorContains(t, err, "primary key")
 	}
 }
+
+func TestCompositeWriteGuards(t *testing.T) {
+	s, err := engine.NewEngineForCLI().LoadSchemaFromString(`entity Item { tenant:int, sku:string, title:string, primary (tenant,sku); }`)
+	require.NoError(t, err)
+	key := engine.Key{"tenant": 1, "sku": "A"}
+	for _, bad := range []engine.Key{key, {"tenant": 1}} {
+		ub := NewUpdateBuilder(s, nil, "Item", bad)
+		db := NewDeleteBuilder(s, nil, "Item", bad)
+		ub.Set("title", "changed")
+		if len(bad) == 2 {
+			ub.Filter("tenant", "EQ", 2)
+			db.Filter("tenant", "EQ", 2)
+		}
+		for _, build := range []func() (string, []any, error){ub.generateSQL, db.generateSQL} {
+			sql, args, err := build()
+			require.Error(t, err)
+			require.Empty(t, sql)
+			require.Empty(t, args)
+		}
+	}
+	for _, op := range []string{"eq", "EQ", ""} {
+		db := NewDeleteBuilder(s, nil, "Item")
+		db.Filter("sku", op, "A")
+		_, _, err := db.generateSQL()
+		require.ErrorContains(t, err, "tenant, sku")
+	}
+	ub := NewUpdateBuilder(s, nil, "Item")
+	ub.Set("title", "new").Filter("tenant", "eq", 1).Filter("sku", "eq", nil)
+	_, _, err = ub.generateSQL()
+	require.ErrorContains(t, err, "tenant, sku")
+}

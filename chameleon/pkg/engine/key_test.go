@@ -70,3 +70,90 @@ func TestIdentityFiltersBeforeConnection(t *testing.T) {
 	_, err = e.Delete("Pair", Key{"left": 1}).Execute(t.Context())
 	require.ErrorContains(t, err, "right, left")
 }
+
+func TestRuntimeMetadataErrors(t *testing.T) {
+	field := &Field{Name: "code", Type: FieldTypeString}
+	for _, tc := range []struct {
+		name string
+		s    *Schema
+		want string
+	}{
+		{"missing", nil, "schema not loaded"},
+		{"nil entity", &Schema{Entities: []*Entity{nil}}, "nil entity"},
+		{"duplicate entity", &Schema{Entities: []*Entity{{Name: "Item"}, {Name: "Item"}}}, "duplicate entity Item"},
+		{"unknown key", &Schema{Entities: []*Entity{{Name: "Item", Storage: &StorageDeclaration{Primary: []string{"missing"}}}}}, "unknown primary column"},
+		{"duplicate column", &Schema{Entities: []*Entity{{Name: "Item", Fields: map[string]*Field{"code": field, "sku": {Name: "sku", Type: FieldTypeString}}, Storage: &StorageDeclaration{Columns: map[string]string{"sku": "code"}}}}}, "duplicate column"},
+		{"serialization", &Schema{Entities: []*Entity{{Name: "Item", Fields: map[string]*Field{"sku": {Name: "sku", Type: FieldType{Kind: "Vector", Param: make(chan int)}}}}}}, "unsupported type"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := tc.s.QuoteTable("Item")
+			require.ErrorContains(t, err, tc.want)
+			_, err = tc.s.KeyTuple("Item", 1)
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestRuntimeLogicalIdentity(t *testing.T) {
+	s, err := NewEngineForCLI().LoadSchemaFromString(`@table("Stock") entity Item { sku:string primary @column("Code"), } entity Log { msg:string, }`)
+	require.NoError(t, err)
+	m, err := s.RuntimeEntity("Item")
+	require.NoError(t, err)
+	col, err := m.QuoteColumn("sku")
+	require.NoError(t, err)
+	require.Equal(t, `"Code"`, col)
+	_, err = m.QuoteColumn("Code")
+	require.ErrorContains(t, err, "unknown field")
+	row := m.LogicalRow(Row{"Code": "A", "extra": 1})
+	require.Equal(t, Row{"sku": "A"}, row)
+	require.Equal(t, "A", m.RowKey(row))
+	scalar, err := s.KeyTuple("Item", "A")
+	require.NoError(t, err)
+	mapped, err := s.KeyTuple("Item", map[string]any{"sku": "A"})
+	require.NoError(t, err)
+	require.Equal(t, scalar, mapped)
+	for _, key := range []any{(*int)(nil), []byte(nil), Key{"sku": nil}, Key{"Code": "A"}} {
+		_, err = s.KeyTuple("Item", key)
+		require.ErrorContains(t, err, "sku")
+	}
+	log, err := s.RuntimeEntity("Log")
+	require.NoError(t, err)
+	require.Nil(t, log.RowKey(Row{"msg": "hello"}))
+	_, err = s.RuntimeEntity("Unknown")
+	require.ErrorContains(t, err, "unknown entity")
+}
+
+func TestIdentityMapDoesNotMergeIncompleteOrUnencodableRows(t *testing.T) {
+	s, err := NewEngineForCLI().LoadSchemaFromString(`entity Pair { a:int,b:string,primary (a,b); }`)
+	require.NoError(t, err)
+	im := NewIdentityMapForSchema(s)
+	for _, value := range []any{nil, make(chan int)} {
+		rows := im.Deduplicate("Pair", []Row{{"a": 1, "b": value}, {"a": 1, "b": value}})
+		rows[0]["changed"] = true
+		require.Nil(t, rows[1]["changed"])
+	}
+}
+
+func TestKeyResolutionAndExecutorErrors(t *testing.T) {
+	e := NewEngineForCLI()
+	_, err := e.LoadSchemaFromString(`entity Pair { a:int,b:string,primary (a,b); }`)
+	require.NoError(t, err)
+	query := QueryJSON{Entity: "Pair", Key: map[string]any{"a": 1}}
+	require.ErrorContains(t, query.ResolveKey(e.Schema()), "a, b")
+	require.Empty(t, query.Filters)
+	query.Key = map[string]any{"b": "str", "a": 1}
+	require.NoError(t, query.ResolveKey(e.Schema()))
+	require.NoError(t, query.ResolveKey(e.Schema()))
+	require.Len(t, query.Filters, 2)
+	require.Equal(t, []string{"a"}, query.Filters[0].Condition.Field.Segments)
+	_, err = e.Query("Pair").FilterKey(1).FilterKey(Key{"a": 1, "b": "x"}).Execute(t.Context())
+	require.ErrorContains(t, err, "a, b")
+	_, err = e.Get(t.Context(), "Pair", Key{"b": "x"})
+	require.ErrorContains(t, err, "a, b")
+	_, err = NewExecutor(nil).Execute(t.Context(), e.Query("Pair"), &GeneratedSQL{})
+	require.ErrorContains(t, err, "not connected")
+	_, err = NewExecutor(nil).Execute(t.Context(), NewEngineForCLI().Query("Pair"), &GeneratedSQL{})
+	require.ErrorContains(t, err, "schema not loaded")
+	_, err = (EagerBatch{Fields: []string{"a", "b"}, Prefix: "IN ("}).bind(nil, 1)
+	require.ErrorContains(t, err, "invalid batch plan")
+}
