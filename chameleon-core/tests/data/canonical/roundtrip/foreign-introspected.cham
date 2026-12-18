@@ -2,6 +2,7 @@
 naming exact;
 
 entity CanonForeignEvents {
+    // WARNING: generation or default expression cannot be represented.
     id: int primary,
     code: string, // WARNING: length or precision is not preserved
     small: int default 1, // WARNING: the column is 16-bit (smallint); the DSL int is 64-bit
