@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine/introspect"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -174,6 +175,26 @@ func TestCorpusLoad(t *testing.T) {
 			defer conn.Close(ctx)
 			_, err = conn.Exec(ctx, string(sql))
 			require.NoError(t, err)
+			tables, err := introspect.ReadCatalog(ctx, conn)
+			require.NoError(t, err)
+			data, err := os.ReadFile(strings.TrimSuffix(file, ".sql") + ".expected.json")
+			require.NoError(t, err)
+			var expected corpusDocument
+			require.NoError(t, json.Unmarshal(data, &expected))
+			require.Len(t, tables, len(expected.Storage.Tables))
+			for i, table := range tables {
+				want := expected.Storage.Tables[i]
+				require.Equal(t, want.Name, table.Name)
+				require.Equal(t, want.PrimaryKey, table.PrimaryKey)
+				require.Equal(t, want.Unique, table.Unique)
+				require.Len(t, table.ForeignKeys, len(want.ForeignKeys))
+				for j, c := range table.Columns {
+					require.Equal(t, j+1, c.Position)
+					if len(table.Unique) > 0 && len(table.Unique[0]) > 1 {
+						require.False(t, c.Unique)
+					}
+				}
+			}
 		})
 	}
 }
