@@ -365,9 +365,9 @@ func TestProcessPlaygroundSQL_QueryValuesAreNotInSQLText(t *testing.T) {
 
 func TestPlaygroundRuntimeNaming(t *testing.T) {
 	for _, tc := range []struct{ source, want string }{
-		{"naming exact; entity Product { id: int primary, }", "naming exact at entity Product"},
-		{`@table("Inventory") entity Product { id: int primary, }`, "@table at entity Product"},
-		{`entity Product { id: int primary @column("ID"), }`, "@column at field Product.id"},
+		{"naming exact; entity Product { id: int primary, }", `"product"`},
+		{`@table("Inventory") entity Product { id: int primary, }`, `"Inventory"`},
+		{`entity Product { id: int primary @column("ID"), }`, `"ID"`},
 	} {
 		for _, req := range []playgroundSQLRequest{
 			{Schema: tc.source, Query: &engine.QueryJSON{Entity: "Product"}},
@@ -378,8 +378,42 @@ func TestPlaygroundRuntimeNaming(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := processPlaygroundSQL(input)
-			if r.OK || r.MainQuery != "" || len(r.EagerQueries) > 0 || r.Error == nil || r.Error.Stage != "query_compilation" || !strings.Contains(r.Error.Message, tc.want) {
+			if !r.OK || r.Error != nil || !strings.Contains(r.MainQuery, tc.want) {
 				t.Fatalf("%s: unexpected response %+v, error %+v", tc.want, r, r.Error)
+			}
+		}
+	}
+}
+
+func TestPlaygroundCompositeKey(t *testing.T) {
+	for _, op := range []string{"query", "update", "delete"} {
+		for _, complete := range []bool{true, false} {
+			key := engine.Key{"a": 2}
+			if complete {
+				key["b"] = "label"
+			}
+			req := playgroundSQLRequest{Schema: `@table("Contact List") entity Entry { a:int, b:string @column("Code"), value:string @column("Display"), primary (a,b); }`}
+			if op == "query" {
+				req.Query = &engine.QueryJSON{Entity: "Entry", Key: key}
+			} else {
+				req.Mutation = &playgroundSQLMutation{Type: op, Entity: "Entry", Key: key}
+				if op == "update" {
+					req.Mutation.Set = map[string]any{"value": "new"}
+				}
+			}
+			raw, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := processPlaygroundSQL(raw)
+			if !complete {
+				if got.OK || got.Error == nil || !strings.Contains(got.Error.Message, "a, b") {
+					t.Fatalf("%s: partial key accepted: %+v", op, got)
+				}
+				continue
+			}
+			if !got.OK || !strings.Contains(got.MainQuery, `"Contact List"`) || !strings.Contains(got.MainQuery, `"Code" = $`) || strings.Contains(got.MainQuery, "label") || len(got.MainParams) < 2 {
+				t.Fatalf("%s: %+v (%v)", op, got, got.Error)
 			}
 		}
 	}
