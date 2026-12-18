@@ -154,12 +154,11 @@ A new project starts in `readonly` mode. `readonly` locks the schema **after the
 
 ## Output order
 
-The same schema gives the same output, byte for byte, on every run. Where the order is not the order of the entities in your files, it is:
+For a fixed schema, the generator orders output deterministically.
 
-- Columns (`CREATE TABLE`, `SELECT` lists, includes): the primary key first, then alphabetical by name.
-- Relations and constraints: alphabetical by name.
-- Entities: the order of the schema files.
-- Errors and listings: by entity order, then alphabetical.
+- Generated column lists put a field-level primary key first, then sort by logical name. Explicit SELECT projections keep their requested order. A composite key retains its declared order in the constraint.
+- Migration order follows foreign key dependencies. Among tables ready to create, the physical name breaks ties. Cycle-closing edges and self-references are handled after table creation.
+- The canonical model sorts foreign keys and unique constraints by their ordered column lists.
 
 The tests in `chameleon-core/tests/determinism.rs` parse a schema 100 times and compare the output.
 
@@ -171,14 +170,14 @@ The DSL types, their contracts, their PostgreSQL mapping, the allowed defaults a
 
 On the v1.5 development branch, `chameleon init` writes `naming plural;` in the example by default. In the interactive connection menu, accepting the example and indicating Spanish names lets you choose `naming exact;`. Put one declaration before the first entity in the combined schema. Omitting it selects the English plural rule.
 
-`naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names still fold to lowercase. Explicit names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
+`naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names preserve field spelling too. Physical names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
 
-**Development scope.** Use `chameleon validate` to check these declarations. The current generator rejects exact naming, storage overrides, composite constraints, referential actions and cycles. Schema-aware SQL generation is planned for S3. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
+**Development scope.** Use `chameleon validate` to check these declarations. On the v1.5 branch, `migrate` generates quoted PostgreSQL identifiers and supports these declarations. The Go runtime and `playground-sql` reject the entire schema for queries and mutations if it contains `naming exact`, `@table` or `@column`, even on a different entity. The error identifies the construct and the affected entity or field. Validation, canonicalization and digest calculation remain available. S4 is planned to remove this temporary restriction.
 
 The default table naming rule in `chameleon-core/src/sql/naming.rs` has two steps.
 
 1. **snake_case.** The name is split into words, lower-cased and joined with `_`. A run of capitals is an acronym; when a capital and a lower-case letter follow it, the split goes before that last capital. Digits stay with the word before them.
-2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept; otherwise `s` is appended.
+2. **Plural of the last word**, in this order: a word in the irregular-plural dictionary (`IRREGULAR_PLURALS` in the same file) takes its listed plural; a word ending in a consonant followed by `y` ends in `ies`; a word ending in `s` is kept. Endings `x`, `ch` and `sh` take `es`. All other words take `s`.
 
 | Entity | Table |
 |---|---|
@@ -189,15 +188,17 @@ The default table naming rule in `chameleon-core/src/sql/naming.rs` has two step
 | `Address`, `Status`, `Box` | `addresses`, `statuses`, `boxes` (dictionary) |
 | `News`, `Campus` | `news`, `campus` (end in `s`, not in the dictionary) |
 | `HTTPServer`, `UUIDKey`, `UserID` | `http_servers`, `uuid_keys`, `user_ids` |
+| `Wish`, `Watch`, `Prefix` | `wishes`, `watches`, `prefixes` |
+| `Quiz`, `Buzz` | `quizzes`, `buzzes` (dictionary) |
 | `Http2Server` | `http2_servers` |
 
-`check` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same column after case folding (`email` and `Email`), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
+`validate` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same physical column (for example, `email` and `Email` with `@column("email")` on the latter), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
 
 `introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
 
 ## Ordered keys and relations on the v1.5 development branch
 
-This example is for validation and canonicalization.
+This example creates a composite foreign key to a unique pair in a different order from the primary key.
 
 ```cham
 naming exact;
@@ -222,3 +223,11 @@ Use field modifiers for single-column keys. An entity-level key lists at least t
 A matching has-many declaration on the parent and belongs-to declaration on the child yield one foreign key. Actions may be `cascade`, `restrict`, `set null`, `set default` or `no action`. For `set null`, every local field must be nullable. For `set default`, each non-nullable field must declare a default. An explicit `no action` differs from omission in the declared digest.
 
 Validation accepts self-references and cycles. With immediate, non-nullable foreign keys in both directions, inserting the first pair of rows can fail even when the schema is valid.
+
+## Create-only migrations on the v1.5 development branch
+
+Review `chameleon migrate --dry-run` before applying. A changed table name can create another table alongside the existing one. A changed column name does not update a pre-existing table. Earlier releases used lowercase column names and different plurals for some tables. See the [migration notes](../CHANGELOG.md#breaking-changes) before upgrading.
+
+The generator emits ordinary foreign keys inside `CREATE TABLE`. For a self-reference or an edge that closes a cycle, one PostgreSQL `DO` block records table existence before creation and adds the constraint afterward. It runs `ALTER TABLE ... ADD CONSTRAINT` only for a table created by that block and only when the named constraint is absent.
+
+When a pre-existing table lacks a deferred constraint, the block leaves it unchanged and emits a notice. During execution, the CLI prints the difference and includes it in `data.differences` with `--json`. For example, `table "categories" exists without constraint "categories_parent_id_fkey"; not altered`. This is a name check for deferred constraints. It does not compare definitions or inspect a live catalog on a dry run. If the vault already records the current schema as applied, the CLI can return without executing the script.

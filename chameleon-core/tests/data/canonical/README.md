@@ -46,3 +46,11 @@ Then review `git diff` of this directory.
 ## Line endings
 
 Golden files are compared without trailing whitespace, and `vectors_do_not_depend_on_line_endings` checks that a CRLF checkout of an input gives the same digest.
+
+### Development vectors for S3
+
+The unreleased chm2 vector 007 preserves the case of implicit columns.
+The rejected column-collision fixture uses an explicit mapping to the same
+name. The chm1 archive retains its historical bytes. The same Rust test
+target checks the SQL files in `../ddl` against their sibling schemas.
+`CHAMELEON_UPDATE_GOLDEN=1` also updates these SQL files. Review both sets.
