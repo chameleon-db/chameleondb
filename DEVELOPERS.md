@@ -157,6 +157,21 @@ CI (`.github/workflows/lint.yml`) runs these on every pull request:
 
 Tests and coverage run in `coverage.yml`. A non-blocking check must not be added to branch protection. "Required" means that you mark the check as required in the repository's branch protection settings; the workflow alone does not enforce it.
 
+### Local v1.5 release acceptance
+
+Run `scripts/v1.5-acceptance.sh` from a checkout with Docker Compose,
+`psql`, `cargo-audit` and the other `sanity-full` prerequisites. Use the
+default disposable PostgreSQL 16 service. The integration suite recreates
+the test database's public schema and creates separate corpus databases.
+Do not point the tests at data you need.
+
+The script runs `make sanity-full` once and checks that the required tests
+actually ran, including the server major version, corpus round trips, repeated
+DDL, CLI no-op applies, vault upgrade and example checks. Missing tools or
+skipped acceptance cases fail the run. Run `scripts/test-v1.5-acceptance.sh`
+for the script's offline failure cases. Verify hosted Codecov and the
+claims review separately before tagging.
+
 ## Working on the Rust core
 
 - Grammar: `chameleon-core/src/parser` (LALRPOP). Type checker: `src/typechecker`. SQL generation: `src/sql`.
