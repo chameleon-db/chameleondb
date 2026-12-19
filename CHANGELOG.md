@@ -9,6 +9,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 ## [Unreleased]
 
 ### Introspection
+- Declare `keyless;` on entities without a primary key. Introspection emits it automatically. Keyed writes still require a primary key.
 - PostgreSQL introspection now emits `naming exact`, ordered composite keys,
   belongs-to relations, supported defaults and arrays. Inferred names retain
   plural suffixes. JSON adds `foreign_keys` and `unsupported` arrays.

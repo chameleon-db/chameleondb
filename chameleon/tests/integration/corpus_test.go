@@ -202,9 +202,6 @@ func TestCorpusLoad(t *testing.T) {
 				}
 			}
 			t.Run("roundtrip", func(t *testing.T) {
-				if filepath.Base(file) == "keyless.sql" {
-					t.Skip("Pending ADR-0019 declaration decision: validation still requires a primary key")
-				}
 				source, err := introspect.GenerateChameleonSchema(tables)
 				require.NoError(t, err)
 				again, err := introspect.ReadCatalog(ctx, conn)
@@ -213,6 +210,9 @@ func TestCorpusLoad(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, source, second)
 				compareObserved(t, source, doc.Storage)
+				if filepath.Base(file) == "keyless.sql" {
+					require.Contains(t, source, "keyless;")
+				}
 				if filepath.Base(file) == "reserved.sql" {
 					renamed := strings.Replace(source, "user: User via", "buyer: User via", 1)
 					a, err := ffi.SchemaDigest(source)

@@ -110,6 +110,7 @@ fn without_redundant_keywords(expected: Vec<String>) -> Vec<String> {
             !matches!(
                 e.trim_matches('"'),
                 "naming"
+                    | "keyless"
                     | "plural"
                     | "exact"
                     | "references"

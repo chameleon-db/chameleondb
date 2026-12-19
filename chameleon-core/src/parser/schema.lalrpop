@@ -49,6 +49,10 @@ Entity: Entity = {
                     entity.add_relation(r);
                     key
                 }
+                EntityItem::Keyless => {
+                    entity.storage.keyless = true;
+                    "#keyless".into()
+                }
                 EntityItem::Primary(fields) => {
                     entity.storage.primary = fields;
                     "#primary".into()
@@ -58,10 +62,11 @@ Entity: Entity = {
                     format!("#unique{}", entity.storage.unique.len())
                 }
             };
+            let is_keyless = key == "#keyless";
             if entity.offsets.insert(key, location).is_some() {
                 return Err(ParseError::User {
                     error: GrammarError {
-                        message: "Duplicate field, relation or primary declaration",
+                        message: if is_keyless { "Duplicate keyless declaration" } else { "Duplicate field, relation or primary declaration" },
                         location,
                     },
                 });
@@ -75,6 +80,7 @@ LocatedItem: (usize, EntityItem) = <l:@L> <item:EntityItem> => (l, item);
 EntityItem: EntityItem = {
     <Field>,
     <r:Relation> => EntityItem::Relation(r),
+    "keyless" ";" => EntityItem::Keyless,
     "primary" <key:Composite> ";" => EntityItem::Primary(key),
     "unique" <key:Composite> ";" => EntityItem::Unique(key),
 };
@@ -252,6 +258,7 @@ Name: String = {
 // Tokens básicos
 Ident: String = {
     r"[a-zA-Z_][a-zA-Z0-9_]*" => <>.to_string(),
+    "keyless" => "keyless".into(),
     "naming" => "naming".into(),
     "plural" => "plural".into(),
     "exact" => "exact".into(),

@@ -14,6 +14,12 @@ pub fn check_primary_keys(schema: &Schema) -> Vec<TypeCheckError> {
             .collect();
 
         let primary = &entity.storage.primary;
+        if entity.storage.keyless && (!primary.is_empty() || !primary_keys.is_empty()) {
+            errors.push(TypeCheckError::InvalidDeclaration {
+                path: format!("{}.#keyless", entity.name),
+                reason: "keyless cannot be combined with a primary key".into(),
+            });
+        }
         if !primary.is_empty() {
             if !primary_keys.is_empty() {
                 errors.push(TypeCheckError::InvalidDeclaration {
@@ -28,6 +34,7 @@ pub fn check_primary_keys(schema: &Schema) -> Vec<TypeCheckError> {
             validate_key(entity, primary, "#primary", &mut errors);
         } else {
             match primary_keys.len() {
+                0 if entity.storage.keyless => {}
                 0 => errors.push(TypeCheckError::MissingPrimaryKey {
                     entity: entity.name.clone(),
                 }),

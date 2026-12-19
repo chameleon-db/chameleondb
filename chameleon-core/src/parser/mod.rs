@@ -786,7 +786,7 @@ mod relational_syntax {
     #[test]
     fn new_keywords_are_still_identifiers() {
         for name in
-            "naming plural exact references on delete update cascade restrict set null no action"
+            "keyless naming plural exact references on delete update cascade restrict set null no action"
                 .split_whitespace()
         {
             let src = format!("entity {name} {{ id: uuid primary, {name}: string, }}");

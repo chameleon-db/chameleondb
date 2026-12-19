@@ -50,7 +50,7 @@ func GenerateChameleonSchemaReport(tables []TableInfo) (string, []TypeNote, erro
 		}
 		fmt.Fprintf(&sb, "entity %s {\n", n.entity)
 		if len(table.PrimaryKey) == 0 && !slices.ContainsFunc(table.Columns, func(c ColumnInfo) bool { return c.PrimaryKey }) {
-			sb.WriteString("    // WARNING: no primary key in PostgreSQL. This entity cannot currently pass validation.\n")
+			sb.WriteString("    keyless;\n")
 		}
 		for _, col := range table.Columns {
 			m := mapColumn(col.Type)

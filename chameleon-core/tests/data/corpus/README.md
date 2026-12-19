@@ -20,8 +20,7 @@ overrides for physical spellings. It infers belongs-to names from a single
 
 Each supported round trip reads the database twice, checks byte equality of
 the generated files and compares canonical storage in observed mode. The
-`keyless` projection is checked. Only its DSL round trip is explicitly pending
-the declaration decision. The six codes below cover constraints and indexes.
+`keyless` fixture regenerates an explicit `keyless;` with an empty primary key. The six codes below cover constraints and indexes.
 Types and defaults without a canonical mapping currently fail projection.
 Report every expectation change in the stage handoff.
 

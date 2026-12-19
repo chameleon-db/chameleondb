@@ -221,8 +221,10 @@ The version 1 JSON envelope adds two arrays to `data`.
   foreign keys, `MATCH FULL` and column lists on `SET NULL` or `SET DEFAULT`.
   These objects are omitted from the generated constraints.
 
-Review warnings before using the result. A table without a primary key is
-readable from the catalog, but its generated entity currently fails validation.
+Introspection emits `keyless;` for a table without a primary key. For example,
+`entity Reading { value: int nullable, keyless; }` creates a table without
+a primary key. Declare exactly one primary key or explicitly use `keyless;`.
+Unique constraints are still allowed on a keyless entity.
 Type suggestions and unrepresentable defaults can also require manual edits.
 The six constraint and index codes do not cover such column-level limitations.
 This is a subset of the catalog. Standalone non-partial indexes are outside it.
@@ -266,7 +268,7 @@ row, err := db.Get(ctx, "Parent", key)
 
 - Use `db.Query("Parent").FilterKey(key).Include("entries").Execute(ctx)` to load related rows. A relation follows its declared column pairs, which may reference a different unique key. The executor binds one value per placeholder. Selecting fewer fields keeps the extra fields used for matching out of the returned projection.
 - Use `db.Update("Parent", key).Set("label", "new").Execute(ctx)` or `db.Delete("Parent", key).Execute(ctx)`. An equality filter on part of a composite primary key is rejected for writes. Ordinary filters on other fields can still affect multiple rows.
-- `InsertResult.ID` contains the scalar or an `engine.Key` for a composite primary key. An existing table without a primary key can be queried using the runtime schema loader. It has no row identity for `Get`, `FilterKey` or keyed writes. Validation and migration of declared schemas still require a primary key.
+- `InsertResult.ID` contains the scalar or an `engine.Key` for a composite primary key. An existing table without a primary key can be queried using the runtime schema loader. It has no row identity for `Get`, `FilterKey` or keyed writes. Declare this explicitly with `keyless;`.
 - In `playground-sql`, provide `query.key` or `mutation.key` (update or delete). A composite key is a JSON object such as `{"tenant":7,"code":"A"}`. Put insert values in `mutation.set`. The preview shows a single parent array parameter for a single primary field or a sample tuple for a composite parent. The runtime expands batches from the actual parent rows.
 
 ## Create-only migrations on the v1.5 development branch

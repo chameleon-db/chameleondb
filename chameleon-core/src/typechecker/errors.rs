@@ -29,7 +29,7 @@ pub enum TypeCheckError {
     },
 
     // Primary keys
-    #[error("Entity '{entity}' has no primary key")]
+    #[error("Entity '{entity}' has no primary key. Declare a primary key or add `keyless;`")]
     MissingPrimaryKey { entity: String },
 
     #[error("Entity '{entity}' has multiple primary keys: {fields:?}")]
