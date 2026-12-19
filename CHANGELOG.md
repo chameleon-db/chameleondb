@@ -53,6 +53,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ### Changed
 
+- The Go minimum is 1.26.12 (was 1.26.11). `govulncheck` reported GO-2026-7052 (excessive CPU use in `net/http/httputil` when a reverse proxy forwards many trailers) in `net/http` of Go 1.26.11 as reachable from the code, fixed in Go 1.26.12. Release binaries are built with Go 1.26.12.
 - The repository tracks `chameleon-core/Cargo.lock`. CI and release workflows
   run `cargo build --locked`.
 - The dependency audit also runs weekly. Findings from `cargo audit` or
