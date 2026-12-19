@@ -55,6 +55,8 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 - The repository tracks `chameleon-core/Cargo.lock`. CI and release workflows
   run `cargo build --locked`.
+- The dependency audit also runs weekly. Findings from `cargo audit` or
+  `govulncheck` fail the workflow. The audit remains optional for branch protection.
 - The managed integration database gets a random password per run. Docker
   publishes its port only on loopback. Set `TEST_DB_EXTERNAL=1` to use an
   existing test database.
