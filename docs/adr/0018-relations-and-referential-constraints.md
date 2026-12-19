@@ -1,6 +1,6 @@
 # ADR-0018: Relations are constraint declarations; keys may be composite
 
-- **Status:** Proposed (2026-12-15). Directions confirmed by the maintainer (decisions R5, R6, R7, R8); this text needs review before implementation starts.
+- **Status:** Accepted (2026-12-19). Proposed on 2026-12-15 with directions confirmed by the maintainer (decisions R5, R6, R7, R8). Implemented and verified in v1.5.0-alpha.
 - **Date:** 2026-12-15
 - **Related:** [ADR-0005](0005-canonical-schema-digest.md), [ADR-0008](0008-schema-source-dsl-vs-sql-first.md), [ADR-0016](0016-semantic-dsl-types.md), [ADR-0017](0017-storage-names-and-naming-policy.md), [ADR-0019](0019-row-identity-in-the-runtime.md), issues #116, #119
 

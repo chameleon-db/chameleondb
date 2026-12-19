@@ -1,6 +1,6 @@
 # Architecture overview
 
-> Part 1 describes the v1.5 candidate. Part 2 is the proposed target ([ADR-0002](../adr/0002-honest-claims-policy.md)).
+> Part 1 describes v1.5.0-alpha. Part 2 is the proposed target ([ADR-0002](../adr/0002-honest-claims-policy.md)).
 
 ## Part 1 — Current architecture
 
@@ -88,8 +88,8 @@ A general drift command remains planned.
 - Two languages joined by cgo make building and installing harder ([ADR-0011](../adr/0011-language-runtime-and-distribution.md)).
 - Behaviour is duplicated in Rust and Go for mutations.
 - The core tests stable query and migration output for fixed inputs in [determinism.rs](../../chameleon-core/tests/determinism.rs).
-- The vault identifies a schema version by its canonical digest (`chm2:sha256:…` on the v1.5 development branch, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. On apply, the vault computes missing and previous-format digests from verified snapshots that still parse and type-check.
-- In the v1.5 development branch, migration order follows canonical foreign keys from both relation directions. The parser and typechecker accept [ordered keys and storage mappings](../cli-reference.md#ordered-keys-and-relations-on-the-v15-development-branch). Validation, source digests and migration generation share the checked canonical model. The generator renders PostgreSQL identifiers through the Rust core. [Guarded constraints](../cli-reference.md#create-only-migrations-on-the-v15-development-branch) apply only to newly created tables. The runtime and playground use the core's physical names and ordered primary columns. Go maps returned columns back to logical fields. The identity map indexes complete length-prefixed tuples by entity. Eager queries bind relation tuples in declaration order, including references to alternate unique keys.
+- The vault identifies a schema version by its canonical digest (`chm2:sha256:…` since v1.5.0, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. On apply, the vault computes missing and previous-format digests from verified snapshots that still parse and type-check.
+- Since v1.5.0, migration order follows canonical foreign keys from both relation directions. The parser and typechecker accept [ordered keys and storage mappings](../cli-reference.md#ordered-keys-and-relations). Validation, source digests and migration generation share the checked canonical model. The generator renders PostgreSQL identifiers through the Rust core. [Guarded constraints](../cli-reference.md#create-only-migrations) apply only to newly created tables. The runtime and playground use the core's physical names and ordered primary columns. Go maps returned columns back to logical fields. The identity map indexes complete length-prefixed tuples by entity. Eager queries bind relation tuples in declaration order, including references to alternate unique keys.
 - The vault is a set of local files; its integrity checks detect accidental or unexpected change, not a privileged user who edits files and hashes.
 - Only PostgreSQL is supported, and introspection covers a subset of objects.
 
@@ -137,7 +137,7 @@ flowchart TB
 
 | Area | Today | Target |
 |---|---|---|
-| Schema identity | Canonical digest `chm2` on the development branch; SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
+| Schema identity | Canonical digest `chm2` (since v1.5.0); SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
 | Source languages | `.cham` declarations and a supported PostgreSQL catalog projection | `.cham` plus SQL import and introspection into one model |
 | Backends | PostgreSQL | PostgreSQL and SQLite behind adapters |
 | Control | Local modes, password | Levels of control verified against database roles |

@@ -8,6 +8,12 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+---
+
+## [v1.5.0] - 2026-12-19
+
+The relational-model release: exact storage names, relations as constraints and row identity from the primary key ([ADR-0017](docs/adr/0017-storage-names-and-naming-policy.md), [ADR-0018](docs/adr/0018-relations-and-referential-constraints.md), [ADR-0019](docs/adr/0019-row-identity-in-the-runtime.md)). **It is breaking for projects that already applied a schema.** Read the migration notes first.
+
 ### Breaking
 
 - Declared schema digests move from `chm1` to `chm2`. The new format includes
@@ -47,6 +53,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
   fail before execution. Includes match ordered column pairs.
 - JSON v1 adds `foreign_keys` and `unsupported` to introspection and optional
   `differences` to migration execution. See the [CLI contract](docs/cli-reference.md#json-output-and-exit-codes).
+- [Upgrade guide](docs/migration/v1.5.md) ([Español](docs/migration/v1.5.es.md)) and [release notes](docs/releases/v1.5.0-alpha.md).
 - `make corpus` validates and loads the PostgreSQL fixtures. `make check-runtime-identity`
   checks for hard-coded row identity. `scripts/v1.5-acceptance.sh` runs the
   full local checks and verifies PostgreSQL 16 and the corpus and example counts.
@@ -73,6 +80,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
   partitioned roots, column mapping gaps and unsupported constraints and
   indexes. See [catalog coverage](docs/cli-reference.md#postgresql-object-coverage).
 - FFI functions document pointer, ownership and error contracts.
+- ADR-0017, ADR-0018 and ADR-0019 are accepted.
 - Reference documentation moved to docs.chameleondb.dev. `docs/en` and
   `docs/es` keep the introduction, quick start and security model.
   `docs/sp` was renamed to `docs/es` and the security model was translated.

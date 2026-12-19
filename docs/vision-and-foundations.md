@@ -308,8 +308,8 @@ Not a roadmap. A shape for sequencing, to be turned into scope after validation.
 
 ### H1a milestone — the DSL expresses more of what PostgreSQL stores
 
-The v1.5 candidate implements physical naming, ordered keys, foreign-key
-actions and explicit keyless entities. Its [PostgreSQL reader](cli-reference.md#postgresql-introspection-on-the-v15-development-branch)
+v1.5.0-alpha implements physical naming, ordered keys, foreign-key
+actions and explicit keyless entities. Its [PostgreSQL reader](cli-reference.md#postgresql-introspection)
 projects supported storage and reports known gaps. Tests compare that
 projection with regenerated declarations. This is the first observation
 milestone. Environment baselines, drift classification and risk-based apply
@@ -330,7 +330,7 @@ digest alone cannot show that a live database matches the project.
 The [architecture overview](architecture/overview.md) separates the current
 Go and Rust implementation from the target architecture. See the
 [upgrade guide](migration/v1.5.md) for the operational boundaries of this
-candidate. PostgreSQL remains the only implemented backend.
+release. PostgreSQL remains the only implemented backend.
 
 ## 19. Decision register
 

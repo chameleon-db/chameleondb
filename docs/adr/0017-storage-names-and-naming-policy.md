@@ -1,6 +1,6 @@
 # ADR-0017: Storage names and naming policy
 
-- **Status:** Proposed (2026-12-15). Directions confirmed by the maintainer (decisions R2, R3, R4, R8 of the v1.5 plan); this text needs review before implementation starts.
+- **Status:** Accepted (2026-12-19). Proposed on 2026-12-15 with directions confirmed by the maintainer (decisions R2, R3, R4, R8 of the v1.5 plan). Implemented and verified in v1.5.0-alpha.
 - **Date:** 2026-12-15
 - **Related:** [ADR-0002](0002-honest-claims-policy.md), [ADR-0005](0005-canonical-schema-digest.md), [ADR-0008](0008-schema-source-dsl-vs-sql-first.md), [ADR-0016](0016-semantic-dsl-types.md), [ADR-0018](0018-relations-and-referential-constraints.md), issues #117, #118
 

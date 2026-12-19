@@ -32,15 +32,15 @@ The near-term goal is to make schema change **observable and reviewable**: know 
 
 That direction is a plan, not a description of the current code. Read the [product definition](docs/product-definition.md) for scope, horizons and what is explicitly out of scope, and the [architecture overview](docs/architecture/overview.md) for how today's implementation relates to the target.
 
-## Trying the v1.5 candidate
+## Upgrading to v1.5
 
-The examples on this branch target the v1.5 source tree. The published
-installer follows tagged releases. Before switching an existing project,
+The examples target v1.5.0-alpha, which is breaking for projects that already
+applied a schema. Before switching an existing project,
 read the [upgrade guide](docs/migration/v1.5.md) or its
 [Spanish translation](docs/migration/v1.5.es.md). Check mixed-case columns
 and plural names such as `Quiz` before applying DDL.
 
-## What works on this branch
+## What works today
 
 - **Schema language and checker.** Declare physical names, ordered keys, relations and referential actions in `.cham` files. Use `keyless;` explicitly for a table without a primary key.
 - **Migration generation for PostgreSQL.** Preview SQL with `--dry-run`. Apply creates missing tables and adds cycle-closing constraints only to tables created in the same run. Existing tables keep their structure and data.

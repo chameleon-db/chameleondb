@@ -106,7 +106,7 @@ The exit code is the same with and without `--json`.
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
-`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm2:sha256:<64 hex>` on the v1.5 development branch; `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names and `schema_version` are unchanged (the questions they answer are the same). For the byte comparison these fields made before, `verify` has `schema_file.content_matches_current`.
+`hash` is the SHA-256 of a version's stored snapshot (its bytes). `schema_digest` (since v1.4.0) is the full canonical digest, `chm2:sha256:<64 hex>` since v1.5.0 (`chm1` before); `compared_by` is `schema_digest` or `hash` (see [Schema identity](#schema-identity)). Since v1.4.0 `status.schema.state`, `migrate`'s `up_to_date`/`changed` and `verify`'s `schema_file.matches_current` compare schema identity by digest: a schema that differs from the current version only in comments, formatting or declaration order is up to date and matches. The field names and `schema_version` are unchanged (the questions they answer are the same). For the byte comparison these fields made before, `verify` has `schema_file.content_matches_current`.
 
 ## Schema identity
 
@@ -124,7 +124,7 @@ A digest identifies content. It is not a signature: whoever can rewrite a schema
 
 Renaming a relation (`posts` → `articles`) changes the digest and creates a new version, although the database does not change, because code that uses the relation by name must change too.
 
-**Vaults with chm1 digests.** On the v1.5 development branch, `verify` identifies older entries and includes `data.versions[].older_format` (boolean) only when true, alongside the recorded digest. This additive field keeps `schema_version` at 1. Comparisons use a digest computed in memory from the verified snapshot. On the first eligible `migrate --apply`, the vault records the new digest or the reason it could not compute one. The previous digest goes into the integrity log. Snapshot bytes and content hashes stay unchanged.
+**Vaults with chm1 digests.** Since v1.5.0, `verify` identifies older entries and includes `data.versions[].older_format` (boolean) only when true, alongside the recorded digest. This additive field keeps `schema_version` at 1. Comparisons use a digest computed in memory from the verified snapshot. On the first eligible `migrate --apply`, the vault records the new digest or the reason it could not compute one. The previous digest goes into the integrity log. Snapshot bytes and content hashes stay unchanged.
 
 **Vaults written before v1.4.0** have no digests. `migrate --apply` records them, once, before it compares the schema: for each version whose snapshot passes its content hash it adds `schema_digest`, or `schema_digest_error` with the reason when the snapshot no longer parses with this version (for example a string default with an escape that is now rejected); `hash` is kept. Each recorded value is written to `.chameleon/vault/integrity.log` as a `[DIGEST]` line with the version's hash. A version whose snapshot fails its content hash is not touched (and `migrate` stops at the integrity check anyway). Previews (`migrate`, `--check`, `--dry-run`), `status` and `verify` compute missing digests in memory and write nothing. When either side of a comparison has no digest, it falls back to the content hash.
 
@@ -173,7 +173,7 @@ The DSL types, their contracts, their PostgreSQL mapping, the allowed defaults a
 
 ## Table names
 
-On the v1.5 development branch, `chameleon init` writes `naming plural;` in the example by default. In the interactive connection menu, accepting the example and indicating Spanish names lets you choose `naming exact;`. Put one declaration before the first entity in the combined schema. Omitting it selects the English plural rule.
+Since v1.5.0, `chameleon init` writes `naming plural;` in the example by default. In the interactive connection menu, accepting the example and indicating Spanish names lets you choose `naming exact;`. Put one declaration before the first entity in the combined schema. Omitting it selects the English plural rule.
 
 `naming exact;` converts entity names to snake_case without pluralizing them. For instance, `HTTPServer` becomes `http_server`. An explicit `@table` or `@column` preserves spelling and case. Implicit column names preserve field spelling too. Physical names must be nonempty, at most 63 UTF-8 bytes, and contain neither NUL nor a double quote.
 
@@ -199,7 +199,7 @@ The default table naming rule in `chameleon-core/src/sql/naming.rs` has two step
 
 `validate` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same physical column (for example, `email` and `Email` with `@column("email")` on the latter), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
 
-## PostgreSQL introspection on the v1.5 development branch
+## PostgreSQL introspection
 
 `chameleon introspect` reads public tables in a read-only PostgreSQL catalog
 snapshot. Tested on PostgreSQL 16. It reads column order and nullability,
@@ -276,7 +276,7 @@ following entry in `data.unsupported` even if the root has no partitions.
 Using the generated schema in an empty database creates an ordinary table.
 Review the original partition definition before applying that schema.
 
-## Ordered keys and relations on the v1.5 development branch
+## Ordered keys and relations
 
 This example creates a composite foreign key to a unique pair in a different order from the primary key.
 
@@ -304,7 +304,7 @@ A matching has-many declaration on the parent and belongs-to declaration on the 
 
 Validation accepts self-references and cycles. With immediate, non-nullable foreign keys in both directions, inserting the first pair of rows can fail even when the schema is valid.
 
-## Row identity on the v1.5 development branch
+## Row identity
 
 Use a scalar for a single primary field, even when it has a name other than `id`. For `primary (tenant, code);`, supply both logical fields. The order of entries in a Go map does not matter.
 
@@ -318,7 +318,7 @@ row, err := db.Get(ctx, "Parent", key)
 - `InsertResult.ID` contains the scalar or an `engine.Key` for a composite primary key. An existing table without a primary key can be queried using the runtime schema loader. It has no row identity for `Get`, `FilterKey` or keyed writes. Declare this explicitly with `keyless;`.
 - In `playground-sql`, provide `query.key` or `mutation.key` (update or delete). A composite key is a JSON object such as `{"tenant":7,"code":"A"}`. Put insert values in `mutation.set`. The preview shows a single parent array parameter for a single primary field or a sample tuple for a composite parent. The runtime expands batches from the actual parent rows.
 
-## Create-only migrations on the v1.5 development branch
+## Create-only migrations
 
 Review `chameleon migrate --dry-run` before upgrading from v1.4. Migrations leave existing tables unchanged.
 

@@ -31,9 +31,9 @@ Short documents that capture one significant decision each: the context, the opt
 | [0014](0014-open-core-boundary.md) | Open-core boundary and contribution terms | Accepted |
 | [0015](0015-agent-interface.md) | Agent interface — one contract, read-only by construction | Proposed |
 | [0016](0016-semantic-dsl-types.md) | Semantic, backend-neutral DSL types | Accepted |
-| [0017](0017-storage-names-and-naming-policy.md) | Storage names and naming policy | Proposed |
-| [0018](0018-relations-and-referential-constraints.md) | Relations are constraint declarations; keys may be composite | Proposed |
-| [0019](0019-row-identity-in-the-runtime.md) | Row identity in the runtime is the primary-key tuple | Proposed |
+| [0017](0017-storage-names-and-naming-policy.md) | Storage names and naming policy | Accepted |
+| [0018](0018-relations-and-referential-constraints.md) | Relations are constraint declarations; keys may be composite | Accepted |
+| [0019](0019-row-identity-in-the-runtime.md) | Row identity in the runtime is the primary-key tuple | Accepted |
 
 ## Template
 

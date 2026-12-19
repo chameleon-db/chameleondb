@@ -1,6 +1,6 @@
 # ADR-0019: Row identity in the runtime is the primary-key tuple
 
-- **Status:** Proposed (2026-12-15). Confirmed by the maintainer (decision R7); this text needs review before implementation starts.
+- **Status:** Accepted (2026-12-19). Proposed on 2026-12-15 and confirmed by the maintainer (decision R7). Implemented and verified in v1.5.0-alpha.
 - **Date:** 2026-12-15
 - **Related:** [ADR-0007](0007-data-access-layer-scope.md), [ADR-0017](0017-storage-names-and-naming-policy.md), [ADR-0018](0018-relations-and-referential-constraints.md), issue #119
 
