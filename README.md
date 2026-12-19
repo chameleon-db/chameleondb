@@ -119,8 +119,7 @@ chameleon migrate --apply           # register the version and apply it
 chameleon journal schema            # version history
 ```
 
-The first apply creates
-the vault. After the first successful apply, the default `readonly` mode
+The first apply creates the vault. After the first successful apply, the default `readonly` mode
 blocks further previews and applies. To continue editing in development:
 
 ```bash

@@ -16,6 +16,7 @@ flowchart LR
     VAULT["pkg/vault<br/>versions, integrity modes"]
     INT["internal/<br/>config, state, journal, admin"]
     FFI["internal/ffi<br/>cgo bridge"]
+    OBS["Go catalog reader"]
   end
   subgraph Rust["chameleon-core (Rust)"]
     ABI["C ABI (JSON in / JSON out)"]
@@ -27,7 +28,7 @@ flowchart LR
   CLI --> ENG
   CLI --> VAULT
   CLI --> INT
-  CLI --> OBS["Go catalog reader"]
+  CLI --> OBS
   OBS -->|pgx| PG
   OBS -->|exact names| FFI
   ENG --> FFI
