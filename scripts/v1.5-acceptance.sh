@@ -8,11 +8,24 @@ if [[ -n ${SKIP_INTEGRATION:-} || ${CHAMELEON_UPDATE_GOLDEN:-} == 1 ]]; then
     exit 2
 fi
 
+# Match the corpus glob and recursive example discovery in the Go tests.
+shopt -s nullglob
+fixtures=(chameleon-core/tests/data/corpus/*.sql)
+valid=$(find examples -path examples/test-errors -prune -o -type f -name '*.cham' -print | wc -l)
+invalid=$(find examples/test-errors -type f -name '*.cham' -print | wc -l)
+
 # One full run covers the CLI, catalog and DDL tests. Check positive evidence
 # because sanity-full can skip optional tools and Go can skip individual tests.
 # Stream only progress and results. Verbose tests can print row values.
 echo "Running make sanity-full for v1.5 (disposable PostgreSQL 16 database)"
-SANITY_VERBOSE=1 REQUIRE_CORPUS_DB=1 make sanity-full 2>&1 | awk '
+SANITY_VERBOSE=1 REQUIRE_CORPUS_DB=1 make sanity-full 2>&1 | awk \
+    -v wantCorpus="${#fixtures[@]}" -v wantValid="$valid" -v wantInvalid="$invalid" '
+function checkCount(label, actual, expected) {
+    if (!expected || actual != expected) {
+        printf "%s: expected %d, observed %d\n", label, expected, actual
+        failed = 1
+    }
+}
 BEGIN {
     split("TestCorpusFixtures TestCorpusLoad TestExamplesMigrate TestExamplesInvalid TestCLIApplyJSON TestDDLPreviewAndApply TestDDLPrintedScriptInPSQL TestCLIUpgradeCHM1", tests)
     for (i in tests) required[tests[i]] = 1
@@ -27,11 +40,11 @@ BEGIN {
     if ($2 != "PASS:") {
         print "Required test did not pass:", name
         failed = 1
-    } else {
+    } else if (!(name in passed)) {
         passed[name] = 1
         if (name ~ /^TestCorpusLoad\/.*\.sql\/roundtrip$/) corpus++
-        if (name ~ /^TestExamplesMigrate\//) examples++
-        if (name ~ /^TestExamplesInvalid\//) invalid++
+        if (name ~ /^TestExamplesMigrate\/.*\.cham$/) examples++
+        if (name ~ /^TestExamplesInvalid\/test-errors\/.*\.cham$/) invalid++
     }
 }
 END {
@@ -43,7 +56,9 @@ END {
     }
     if (pg != 16) { print "PostgreSQL 16 was not confirmed"; failed = 1 }
     if (!complete) { print "Incomplete sanity run or skipped steps"; failed = 1 }
-    if (!corpus || !examples || !invalid) { print "Missing corpus or example cases"; failed = 1 }
+    checkCount("Corpus round trips", corpus, wantCorpus)
+    checkCount("Valid examples", examples, wantValid)
+    checkCount("Invalid examples", invalid, wantInvalid)
     if (failed) exit 1
     printf "PostgreSQL %d: %d corpus round trips, %d examples applied twice, %d invalid examples rejected.\n", pg, corpus, examples, invalid
 }' || {
