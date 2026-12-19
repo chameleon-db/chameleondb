@@ -58,8 +58,10 @@ and this project adheres to Semantic Versioning (pre-1.0).
 - The managed integration database gets a random password per run. Docker
   publishes its port only on loopback. Set `TEST_DB_EXTERNAL=1` to use an
   existing test database.
-- Acyclic DDL uses ordered `CREATE TABLE IF NOT EXISTS` statements with inline
-  foreign keys. Cycles and self-references use a `DO` block. It only adds
+- Self-references stay inline in `CREATE TABLE` and generate no `CH001`
+  notice on existing tables. Without cycles between distinct tables, DDL
+  uses ordered `CREATE TABLE IF NOT EXISTS` statements. Only cycles
+  between two or more tables require a `DO` block. It only adds
   delayed constraints to tables created by that run. For an existing owner,
   a missing name produces `CH001`. An equivalent constraint under another
   name is also reported as missing.
