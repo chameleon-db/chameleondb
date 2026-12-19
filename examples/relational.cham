@@ -1,0 +1,31 @@
+// Standalone v1.5 example. Validate this file on its own.
+// "work_item" follows naming exact. The legacy team table keeps its spelling.
+naming exact;
+
+@table("Team") entity Team {
+    tenant: int,
+    number: int @column("TeamNo"),
+    code: string,
+    primary (tenant, number);
+    unique (tenant, code);
+}
+
+entity WorkItem {
+    number: int primary,
+    tenant: int,
+    team_code: string,
+    team: Team via (tenant, team_code) references (tenant, code)
+        on delete restrict on update cascade,
+
+    // Insert the first item with a null parent. The self-reference is added
+    // after creation, only if this run created the table.
+    parent_number: int nullable,
+    parent: WorkItem via parent_number on delete set null,
+}
+
+// A reading can repeat. There is no identity for keyed updates or deletes.
+entity Reading {
+    observed_at: timestamp default now(),
+    value: decimal,
+    keyless;
+}
