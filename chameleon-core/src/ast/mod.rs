@@ -118,6 +118,8 @@ pub enum RelationKind {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StorageDeclaration {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keyless: bool,
     pub table: Option<String>,
     pub columns: BTreeMap<String, String>,
     pub primary: Vec<String>,
@@ -149,6 +151,7 @@ impl RelationOptions {
 // Helper types para el parser LALRPOP
 #[derive(Debug)]
 pub enum EntityItem {
+    Keyless,
     Field(Field, Option<String>),
     Primary(Vec<String>),
     Unique(Vec<String>),

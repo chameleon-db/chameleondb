@@ -8,6 +8,14 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Introspection
+- PostgreSQL partitioned roots now produce a `partitioned_table` finding. Introspection keeps supported columns and keys and skips the partition layout.
+- `unsupported_type` and `unsupported_default` report column-level gaps in the observed catalog, including identity and generated expressions.
+- Declare `keyless;` on entities without a primary key. Introspection emits it automatically. Keyed writes still require a primary key.
+- PostgreSQL introspection now emits `naming exact`, ordered composite keys,
+  belongs-to relations, supported defaults and arrays. Inferred names retain
+  plural suffixes. JSON adds `foreign_keys` and `unsupported` arrays.
+
 ### Breaking changes
 - Building from source or using the Go library now requires Go 1.26.12 or newer.
 - v1.5 quotes identifiers and preserves case. PostgreSQL folded an unquoted

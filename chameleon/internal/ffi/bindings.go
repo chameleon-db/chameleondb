@@ -26,6 +26,8 @@ char* chameleon_runtime_schema(const char* input, char** error_out);
 char* chameleon_quote_ident(const char* input, char** error_out);
 char* chameleon_entity_to_table(const char* entity_name, char** error_out);
 char* chameleon_table_to_entity(const char* table_name, char** error_out);
+char* chameleon_exact_table(const char* input, char** error_out);
+char* chameleon_diff_observed(const char* input, char** error_out);
 char* chameleon_schema_digest(const char* source, char** error_out);
 */
 import "C"
@@ -231,6 +233,16 @@ func TableToEntity(tableName string) (string, error) {
 	return stringCall(tableName, "name", func(in *C.char, errOut **C.char) *C.char {
 		return C.chameleon_table_to_entity(in, errOut)
 	})
+}
+
+// ExactTable returns the table name under naming exact.
+func ExactTable(entity string) (string, error) {
+	return stringCall(entity, "entity", func(in *C.char, errOut **C.char) *C.char { return C.chameleon_exact_table(in, errOut) })
+}
+
+// DiffObserved compares a JSON request containing source and storage using the core.
+func DiffObserved(request string) (string, error) {
+	return stringCall(request, "catalog comparison", func(in *C.char, errOut **C.char) *C.char { return C.chameleon_diff_observed(in, errOut) })
 }
 
 // SchemaDigestPrefix starts every canonical digest of the current format.

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chameleon-db/chameleondb/chameleon/internal/ffi"
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine/introspect"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 )
@@ -93,7 +95,11 @@ func validateCorpus(data []byte) error {
 			return fmt.Errorf("invalid unsupported item at %q", u.Path)
 		}
 		switch u.Construct {
-		case "check_constraint", "deferrable_foreign_key", "partial_index", "exclusion_constraint", "fk_match_full", "set_null_column_list":
+		case "partitioned_table":
+			if qualified {
+				return fmt.Errorf("expected a table path for %s", u.Construct)
+			}
+		case "check_constraint", "deferrable_foreign_key", "partial_index", "exclusion_constraint", "fk_match_full", "set_null_column_list", "unsupported_type", "unsupported_default":
 		default:
 			return fmt.Errorf("unknown construct %q", u.Construct)
 		}
@@ -174,6 +180,62 @@ func TestCorpusLoad(t *testing.T) {
 			defer conn.Close(ctx)
 			_, err = conn.Exec(ctx, string(sql))
 			require.NoError(t, err)
+			tables, err := introspect.ReadCatalog(ctx, conn)
+			require.NoError(t, err)
+			data, err := os.ReadFile(strings.TrimSuffix(file, ".sql") + ".expected.json")
+			require.NoError(t, err)
+			doc, err := introspect.Project(tables)
+			require.NoError(t, err)
+			observed, err := json.Marshal(doc)
+			require.NoError(t, err)
+			require.JSONEq(t, string(data), string(observed))
+			var expected corpusDocument
+			require.NoError(t, json.Unmarshal(data, &expected))
+			require.Len(t, tables, len(expected.Storage.Tables))
+			for i, table := range tables {
+				want := expected.Storage.Tables[i]
+				require.Equal(t, want.Name, table.Name)
+				require.Equal(t, want.PrimaryKey, table.PrimaryKey)
+				require.Equal(t, want.Unique, table.Unique)
+				require.Len(t, table.ForeignKeys, len(want.ForeignKeys))
+				for j, c := range table.Columns {
+					require.Equal(t, j+1, c.Position)
+					if len(table.Unique) > 0 && len(table.Unique[0]) > 1 {
+						require.False(t, c.Unique)
+					}
+				}
+			}
+			t.Run("roundtrip", func(t *testing.T) {
+				source, err := introspect.GenerateChameleonSchema(tables)
+				require.NoError(t, err)
+				again, err := introspect.ReadCatalog(ctx, conn)
+				require.NoError(t, err)
+				second, err := introspect.GenerateChameleonSchema(again)
+				require.NoError(t, err)
+				require.Equal(t, source, second)
+				compareObserved(t, source, doc.Storage)
+				if filepath.Base(file) == "keyless.sql" {
+					require.Contains(t, source, "keyless;")
+				}
+				if filepath.Base(file) == "reserved.sql" {
+					renamed := strings.Replace(source, "user: User via", "buyer: User via", 1)
+					a, err := ffi.SchemaDigest(source)
+					require.NoError(t, err)
+					b, err := ffi.SchemaDigest(renamed)
+					require.NoError(t, err)
+					require.NotEqual(t, a, b)
+					compareObserved(t, renamed, doc.Storage)
+				}
+			})
 		})
 	}
+}
+
+func compareObserved(t *testing.T, source string, storage introspect.Storage) {
+	t.Helper()
+	request, err := json.Marshal(map[string]any{"source": source, "storage": storage})
+	require.NoError(t, err)
+	diff, err := ffi.DiffObserved(string(request))
+	require.NoError(t, err, source)
+	require.Empty(t, diff, source)
 }

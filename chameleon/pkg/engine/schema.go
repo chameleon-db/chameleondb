@@ -21,6 +21,7 @@ func (s *Schema) CheckRuntimeNaming() error {
 
 // StorageDeclaration carries the core's declarations across the JSON boundary.
 type StorageDeclaration struct {
+	Keyless bool              `json:"keyless,omitempty"`
 	Table   *string           `json:"table,omitempty"`
 	Columns map[string]string `json:"columns,omitempty"`
 	Primary []string          `json:"primary,omitempty"`

@@ -85,6 +85,13 @@ func TestCanonicalRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate .cham: %v", err)
 	}
+	doc, err := introspect.Project(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := doc.Storage
+	compareObserved(t, string(source), storage)
+	compareObserved(t, generated, storage)
 	checkGolden(t, filepath.Join(roundTripDir, "introspected.cham"), generated)
 
 	// Raw catalog values, kept as evidence of what a catalog front-end would
@@ -95,8 +102,10 @@ func TestCanonicalRoundTrip(t *testing.T) {
 	}
 	checkGolden(t, filepath.Join(roundTripDir, "catalog.json"), string(catalog))
 
-	// The foreign keys exist in the database even though introspection does
-	// not report them (see the spike report).
+	// Check both the independent catalog count and the reader.
+	if len(tables[1].ForeignKeys) != 1 || len(tables[2].ForeignKeys) != 1 {
+		t.Fatal("missing observed foreign keys")
+	}
 	var fkCount int
 	if err := conn.QueryRow(ctx, `
 		SELECT count(*) FROM pg_constraint

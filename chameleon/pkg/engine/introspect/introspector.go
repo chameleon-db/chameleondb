@@ -18,6 +18,8 @@ const (
 
 // ColumnInfo represents a column
 type ColumnInfo struct {
+	Position   int
+	Generated  bool
 	Name       string
 	Type       string // DB-specific type (e.g., "varchar", "integer")
 	Nullable   bool
@@ -29,15 +31,23 @@ type ColumnInfo struct {
 
 // ForeignKeyInfo represents a foreign key constraint
 type ForeignKeyInfo struct {
-	ReferencedTable  string
-	ReferencedColumn string
-	ConstraintName   string
+	Columns           []string `json:"columns"`
+	ReferencedColumns []string `json:"referenced_columns"`
+	OnDelete          *string  `json:"on_delete"`
+	OnUpdate          *string  `json:"on_update"`
+	ReferencedTable   string   `json:"referenced_table"`
+	ReferencedColumn  string   `json:"-"`
+	ConstraintName    string   `json:"-"`
 }
 
 // TableInfo represents a table structure
 type TableInfo struct {
-	Name    string
-	Columns []ColumnInfo
+	Name        string
+	Columns     []ColumnInfo
+	PrimaryKey  []string
+	Unique      [][]string
+	ForeignKeys []ForeignKeyInfo
+	Unsupported []Unsupported
 }
 
 // Introspector is the interface all DB engines must implement

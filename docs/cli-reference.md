@@ -102,7 +102,7 @@ The exit code is the same with and without `--json`.
 | `status` | `schema` (`state`, `current_version`, `hash`, `schema_digest`, `compared_by`, `last_modified`, `error`), `vault` (`initialized`, `versions`, `integrity`, `issues`, `mode`, `error`) |
 | `verify` | `valid`, `versions[]` (`version`, `ok`, `issue`, `schema_digest`, optional `older_format`), `issues[]`, `schema_file` (`exists`, `matches_current`, `compared_by`, `content_matches_current`) |
 | `migrate` | `mode` (`check`, `dry_run`, `apply`), `up_to_date`, `changed`, `pending_unapplied`, `summary`, `sql` (the plan), `differences` (optional string array), `applied`, `version`, `hash`, `schema_digest`, `duration_ms` |
-| `introspect` | `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
+| `introspect` | `foreign_keys`, `unsupported` (v1.5), `output`, `tables`, `duration_ms`, `warnings`, `unmapped` (since v1.4.0; each item has `table`, `column`, `sql_type`, `dsl_type`, `kind`, `message`; see [types.md](types.md#introspection)) |
 
 Without a database you can already use `validate`, `migrate --dry-run`, `status` and `verify`.
 
@@ -194,7 +194,82 @@ The default table naming rule in `chameleon-core/src/sql/naming.rs` has two step
 
 `validate` and `migrate` reject a schema in which two entities map to the same table (`User` and `USER`, or `Bus` and `Buses`), two fields of an entity map to the same physical column (for example, `email` and `Email` with `@column("email")` on the latter), or a table or column name is longer than 63 bytes, which PostgreSQL would truncate.
 
-`introspect` suggests entity names with the inverse rule; it does not recover acronyms (`http_servers` → `HttpServer`) and drops a final `s` from a singular table name that is not in the dictionary (`campus` → `Campu`), so review its output.
+## PostgreSQL introspection on the v1.5 development branch
+
+`chameleon introspect` reads public tables in a read-only PostgreSQL catalog
+snapshot. Tested on PostgreSQL 16. It reads column order and nullability,
+supported types and defaults, ordered primary and unique constraints, and
+foreign keys with their referenced columns and actions. A composite unique
+constraint stays one key. The command does not recover logical names.
+
+The generated file uses `naming exact;`. Table names become PascalCase
+(`order_items` becomes `OrderItems`). An `@table` override preserves spelling
+when exact naming would change it. Valid field identifiers stay unchanged.
+Other columns get an ASCII alias and `@column`. Collisions get numbered
+suffixes. A physical name containing a double quote fails generation.
+Each supported foreign key generates a belongs-to relation. A single column
+like `author_id` suggests `author` if available. Otherwise the name combines
+the referenced table, `_by_` and the key columns. No inverse collection is
+inferred. PostgreSQL cannot distinguish omitted actions from explicit
+`NO ACTION`. Both appear as null in JSON and are omitted in the file.
+
+The version 1 JSON envelope adds two arrays to `data`.
+- `foreign_keys` contains `table`, `columns`, `referenced_table`,
+  `referenced_columns`, `on_delete` and `on_update` for each supported key.
+- `unsupported` lists `construct`, `detail` and `path` in path and construct
+  order. It covers checks, exclusion constraints, partial indexes, deferrable
+  foreign keys, `MATCH FULL` and column lists on `SET NULL` or `SET DEFAULT`.
+  These objects are omitted from the generated constraints.
+
+Introspection emits `keyless;` for a table without a primary key. For example,
+`entity Reading { value: int nullable, keyless; }` creates a table without
+a primary key. Declare exactly one primary key or explicitly use `keyless;`.
+Unique constraints are still allowed on a keyless entity.
+Type suggestions and unrepresentable defaults can also require manual edits.
+`data.unsupported` also reports `unsupported_type` and `unsupported_default`
+at `table.column`. The first means the observed type has no canonical mapping.
+The second covers unrecognized defaults, identities and generated columns.
+Both can occur at one path. Details omit the default expression. The file
+can contain a type suggestion for review even when storage cannot represent
+the type. See [Introspection](types.md#introspection) for the mapping.
+An empty `primary_key` in the supported projection alone does not establish
+that a table has no key. When a type is unsupported, the projection omits
+that column and any primary, unique or foreign key that depends on it, even
+on the referenced side. The `foreign_keys` JSON array follows that projection.
+The `.cham` generator uses the original catalog. For `id varchar(12) PRIMARY KEY`
+it keeps `id: string primary,` with a length warning and retains the dependent
+keys. It does not emit `keyless;` in this case. For `serial` it preserves the
+integer key and reports the sequence default as `unsupported_default`.
+
+### PostgreSQL object coverage
+
+The following behavior is exercised by `TestIntrospectObjectScope` on
+PostgreSQL 16. No finding is emitted for a skipped object or attribute
+unless indicated below.
+
+| Object or feature | What introspection reads or skips |
+|---|---|
+| Partitioned root (`PARTITION BY`) | Keeps the supported columns and keys. Reports `partitioned_table` once at the physical table name. The generated entity omits the partition strategy, partition key and bounds. |
+| Individual partitions | Skips the tables entirely, including subpartitioned children and their local objects. |
+| Traditional inheritance (`INHERITS`) | Reads parent and child as separate tables, including inherited columns on the child. Skips the inheritance link. |
+| `UNLOGGED` | Reads the table and skips its persistence setting. |
+| Temporary tables | Skips them even in the creating session. Only the `public` schema is scanned. |
+| Row-level security | Skips enablement, enforcement flags and policies. |
+| Triggers | Skips trigger definitions and functions. |
+| Secondary non-unique indexes | Skips ordinary indexes. A partial index is reported as `partial_index`. |
+| Views | Skips them entirely. |
+| Sequences | Skips sequence objects, ownership and settings. A column default using `nextval` is reported as `unsupported_default`. |
+| Enum types | Skips type definitions and labels. A column using an enum is reported as `unsupported_type` and receives a `string` placeholder for review. |
+
+For a partitioned root named `Event Log`, `introspect --json` includes the
+following entry in `data.unsupported` even if the root has no partitions.
+
+```json
+{"construct":"partitioned_table","path":"Event Log","detail":"Partitioning is not represented in the generated schema"}
+```
+
+Using the generated schema in an empty database creates an ordinary table.
+Review the original partition definition before applying that schema.
 
 ## Ordered keys and relations on the v1.5 development branch
 
@@ -235,7 +310,7 @@ row, err := db.Get(ctx, "Parent", key)
 
 - Use `db.Query("Parent").FilterKey(key).Include("entries").Execute(ctx)` to load related rows. A relation follows its declared column pairs, which may reference a different unique key. The executor binds one value per placeholder. Selecting fewer fields keeps the extra fields used for matching out of the returned projection.
 - Use `db.Update("Parent", key).Set("label", "new").Execute(ctx)` or `db.Delete("Parent", key).Execute(ctx)`. An equality filter on part of a composite primary key is rejected for writes. Ordinary filters on other fields can still affect multiple rows.
-- `InsertResult.ID` contains the scalar or an `engine.Key` for a composite primary key. An existing table without a primary key can be queried using the runtime schema loader. It has no row identity for `Get`, `FilterKey` or keyed writes. Validation and migration of declared schemas still require a primary key.
+- `InsertResult.ID` contains the scalar or an `engine.Key` for a composite primary key. An existing table without a primary key can be queried using the runtime schema loader. It has no row identity for `Get`, `FilterKey` or keyed writes. Declare this explicitly with `keyless;`.
 - In `playground-sql`, provide `query.key` or `mutation.key` (update or delete). A composite key is a JSON object such as `{"tenant":7,"code":"A"}`. Put insert values in `mutation.set`. The preview shows a single parent array parameter for a single primary field or a sample tuple for a composite parent. The runtime expands batches from the actual parent rows.
 
 ## Create-only migrations on the v1.5 development branch

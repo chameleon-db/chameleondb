@@ -23,13 +23,13 @@ pub struct CanonicalSchema {
 }
 
 /// Storage section: tables as a database holds them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Storage {
     /// Sorted by name.
     pub tables: Vec<Table>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Table {
     /// Sorted by name. Column order is not semantic in `chm2`.
     pub columns: Vec<Column>,
@@ -43,7 +43,7 @@ pub struct Table {
     pub unique: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Column {
     pub default: Option<CanonicalDefault>,
     pub name: String,
@@ -55,14 +55,14 @@ pub struct Column {
 
 /// A default value. `value` is always a string so that the encoded document
 /// never contains floating-point numbers.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 pub struct CanonicalDefault {
     /// `function`, `string`, `number` or `bool`.
     pub kind: String,
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
 pub struct ForeignKey {
     /// Referencing columns, paired by position with `referenced_columns`.
     pub columns: Vec<String>,

@@ -765,3 +765,27 @@ fn relation_sides_share_one_constraint() {
     .to_string();
     assert!(err.contains("A.items") && err.contains("B.items"), "{err}");
 }
+
+#[test]
+fn keyless_requires_an_explicit_exclusive_declaration() {
+    let source = "naming exact; entity Reading { keyless: int unique, keyless; }";
+    let doc = canonicalize_source(source).unwrap();
+    let table = &doc.storage.tables[0];
+    assert!(table.primary_key.is_empty());
+    assert_eq!(table.unique, vec![vec!["keyless"]]);
+    let missing = canonicalize_source("entity Reading { value: int, }")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        missing.contains("primary key") && missing.contains("keyless;"),
+        "{missing}"
+    );
+    for invalid in [
+        "entity Reading { id: int primary, keyless; }",
+        "entity Reading { keyless; a: int, b: int, primary (a,b); }",
+        "entity Reading { value: int, keyless; keyless; }",
+    ] {
+        let err = canonicalize_source(invalid).unwrap_err().to_string();
+        assert!(err.contains("keyless"), "{err}");
+    }
+}

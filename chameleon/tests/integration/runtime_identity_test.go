@@ -87,12 +87,19 @@ func TestRuntimeCompositeIdentity(t *testing.T) {
 func TestRuntimeKeyless(t *testing.T) {
 	newCLIProject(t)
 	e := engine.NewEngineForCLI()
-	_, err := e.LoadSchemaFromString(`entity Log { id:int, msg:string, }`)
+	_, err := e.LoadSchemaFromString(`entity Log { id:int, msg:string, keyless; }`)
 	require.NoError(t, err)
 	ctx := t.Context()
 	require.NoError(t, e.Connect(ctx, testConfig()))
 	defer e.Close()
-	_, err = e.Connector().Pool().Exec(ctx, `CREATE TABLE logs (id bigint,msg text); INSERT INTO logs VALUES (1,'one'),(1,'two')`)
+	ddl, err := e.GenerateMigration()
+	require.NoError(t, err)
+	require.NotContains(t, ddl, "PRIMARY KEY")
+	for range 2 {
+		_, err = e.Connector().Pool().Exec(ctx, ddl)
+		require.NoError(t, err)
+	}
+	_, err = e.Connector().Pool().Exec(ctx, `INSERT INTO logs (id,msg) VALUES (1,'one'),(1,'two')`)
 	require.NoError(t, err)
 	rows, err := e.Query("Log").OrderBy("msg", "asc").Execute(ctx)
 	require.NoError(t, err)

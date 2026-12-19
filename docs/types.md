@@ -87,25 +87,45 @@ Query filters on `timestamp`, `date` and `json` values are limited; see backlog 
 
 ## Introspection
 
-`chameleon introspect` suggests a type for each column of an existing database. It reads `information_schema.columns.data_type` only, so lengths and precision (`varchar(n)`, `numeric(p,s)`) are not seen.
+`chameleon introspect` suggests a type for each column of an existing database. It reads PostgreSQL catalog types. Arrays of mapped types use `[T]`. Length or precision on `varchar(n)` and `numeric(p,s)` triggers a warning because the DSL cannot retain those limits. Supported literal defaults, `now()`, `CURRENT_TIMESTAMP` and `gen_random_uuid()` are translated to DSL defaults. A generated column or an unrecognized default gets a warning in the file. Expressions are never executed.
 
-| PostgreSQL | Suggested type | Warning |
-|---|---|---|
-| `bigint` | `int` | |
-| `integer`, `smallint` | `int` | the DSL `int` is 64-bit; the column is narrower |
-| `timestamp with time zone` | `timestamp` | |
-| `timestamp without time zone` | `timestamp` | the column holds wall-clock readings; the DSL `timestamp` is an instant |
-| `date` | `date` | |
-| `jsonb` | `json` | |
-| `json` | `json` | the column keeps text and key order; the DSL `json` does not |
-| `real` | `float` | the DSL `float` is binary64; the column is binary32 |
-| `double precision` | `float` | |
-| `numeric` | `decimal` | |
-| `boolean` | `bool` | |
-| `uuid` | `uuid` | |
-| `text`, `character varying`, `character` | `string` | |
+### PostgreSQL 16 catalog mapping
 
-Any other type is **unmapped**: the column is written as `string` with a comment, and listed in the summary and in `--json` (`data.unmapped`). Review the output before using it.
+`TestIntrospectPostgresTypeMatrix` in
+[the integration suite](../chameleon/tests/integration/introspect_scope_test.go)
+checks the observed types, findings, generated declarations and type notes.
+The catalog can represent more types than the DSL can declare. A warning
+means the suggested declaration changes some aspect of the original column.
+An `unsupported_type` finding excludes the column from supported storage.
+
+| PostgreSQL | Observed type or finding | Generated DSL | Reason |
+|---|---|---|---|
+| `smallint` | `int16` | `int` with warning | The DSL widens the signed 16-bit value to 64 bits. |
+| `integer` | `int32` | `int` with warning | The DSL widens the signed 32-bit value to 64 bits. |
+| `bigint` | `int64` | `int` | Both use signed 64-bit integers. |
+| `serial` | `int32` | `int` with warning | PostgreSQL exposes an integer and a sequence default, so the width changes and the default gets `unsupported_default`. |
+| `bigserial` | `int64` | `int` | The bigint width matches but the sequence default gets `unsupported_default`. |
+| `text`, unbounded `varchar` | `string` | `string` | Both hold unbounded text. |
+| `varchar(n)` | `unsupported_type` | `string` with warning | The model cannot preserve the length limit. |
+| `char(n)` | `unsupported_type` | `string` with warning | A string cannot preserve fixed width and padding. |
+| `numeric(p,s)` | `unsupported_type` | `decimal` with warning | The model has no declared precision or scale. |
+| Unbounded `numeric` | `decimal` | `decimal` | No precision or scale needs to be retained. |
+| `real` | `unsupported_type` | `float` with warning | The model has binary64 but no binary32 type. |
+| `double precision` | `float64` | `float` | Both use binary64. |
+| `boolean` | `bool` | `bool` | The Boolean values map directly. |
+| `uuid` | `uuid` | `uuid` | Both represent a 128-bit UUID. |
+| `date` | `date` | `date` | Both represent a calendar date. |
+| `timestamp without time zone` | `local_datetime` | `timestamp` with warning | The catalog preserves local time while the DSL describes an instant. |
+| `timestamptz` | `instant` | `timestamp` | Both identify an instant. |
+| `json` | `unsupported_type` | `json` with warning | The DSL uses JSONB semantics and loses original text and key order. |
+| `jsonb` | `json` | `json` | The DSL uses PostgreSQL JSONB semantics. |
+| `bytea` | `bytes` | `string` placeholder | The catalog preserves the binary type but the DSL lacks a bytes type. |
+| Arrays | `array<T>` or `unsupported_type` | `[T]` for mapped elements | The reader applies the element mapping recursively, so `integer[]` retains `array<int32>` with a widening warning and `varchar(3)[]` gets `unsupported_type`. |
+
+Columns without a DSL mapping are listed in `data.unmapped` and receive a
+`string` placeholder with a review comment. An unsupported default or
+generation rule gets `unsupported_default` separately from the type finding.
+Review both findings and type notes before using the file.
 
 ## Existing databases
 
