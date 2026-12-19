@@ -51,7 +51,7 @@ type VersionEntry struct {
 	Files          []string `json:"files"` // Schema files included
 
 	// SchemaDigest is the canonical digest of the snapshot,
-	// "chm1:sha256:<64 hex>". Empty for a version registered before v1.4.0
+	// "chm2:sha256:<64 hex>". Empty for a version registered before v1.4.0
 	// that has not been migrated yet (see MigrateSchemaDigests), or when the
 	// snapshot has no canonical form (SchemaDigestError says why).
 	SchemaDigest string `json:"schema_digest,omitempty"`

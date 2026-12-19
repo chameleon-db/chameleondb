@@ -652,3 +652,20 @@ func TestAgentsBlockMakesNoFalseClaims(t *testing.T) {
 		}
 	}
 }
+
+func TestSpanishNamingSuggestion(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		exact bool
+	}{
+		{"\n\ny\n\n", true},
+		{"\n\ny\nn\n", false},
+		{"\n\n\n", false},
+	} {
+		p, _ := newPrompter(tc.input)
+		res, err := Resolve(p, Flags{}, Env{Dir: t.TempDir(), Getenv: noEnv, Interactive: true})
+		if err != nil || !res.CreateExample || res.ExactNaming != tc.exact {
+			t.Errorf("%q: exact = %v, err = %v", tc.input, res.ExactNaming, err)
+		}
+	}
+}

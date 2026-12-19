@@ -387,7 +387,7 @@ func TestRegisterVersionRecordsDigestAndKeepsVersionForEquivalentSchema(t *testi
 }
 
 func TestShortIDAndDisplayID(t *testing.T) {
-	digest := "chm1:sha256:" + strings.Repeat("ab", 32)
+	digest := "chm2:sha256:" + strings.Repeat("ab", 32)
 	hash := strings.Repeat("cd", 32)
 	if got := ShortID(digest); got != "abababababab" {
 		t.Fatalf("ShortID(digest) = %q", got)
@@ -407,9 +407,9 @@ func TestShortIDAndDisplayID(t *testing.T) {
 	for value, want := range map[string]bool{
 		digest:                                 true,
 		hash:                                   false,
-		"chm1:sha256:" + hash[:63]:             false,
-		"chm1:sha256:" + strings.ToUpper(hash): false,
-		"chm2:sha256:" + hash:                  false,
+		"chm2:sha256:" + hash[:63]:             false,
+		"chm2:sha256:" + strings.ToUpper(hash): false,
+		"chm3:sha256:" + hash:                  false,
 		"":                                     false,
 	} {
 		if IsSchemaDigest(value) != want {
@@ -423,9 +423,9 @@ func TestFormatVersionShowsDigestOrHash(t *testing.T) {
 	if s := FormatVersion(entry); !strings.Contains(s, "Hash: cccccccccccc...") {
 		t.Fatalf("without digest: %s", s)
 	}
-	entry.SchemaDigest = "chm1:sha256:" + strings.Repeat("a", 64)
+	entry.SchemaDigest = "chm2:sha256:" + strings.Repeat("a", 64)
 	s := FormatVersion(entry)
-	if !strings.Contains(s, "Digest: aaaaaaaaaaaa") || strings.Contains(s, "chm1:") {
+	if !strings.Contains(s, "Digest: aaaaaaaaaaaa") || strings.Contains(s, "chm2:") {
 		t.Fatalf("with digest: %s", s)
 	}
 }
@@ -457,4 +457,47 @@ func stripComments(s string) string {
 		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
+}
+
+func TestOlderDigestUpgrade(t *testing.T) {
+	old := previousPrefix + strings.Repeat("a", 64)
+	if !IsOlderDigest(old) || IsSchemaDigest(old) || ShortID(old) != "aaaaaaaaaaaa" {
+		t.Fatal("old format classification")
+	}
+	for _, malformed := range []string{old[:len(old)-1], old + "a", strings.ToUpper(old), "chm3:sha256:" + strings.Repeat("b", 64)} {
+		if IsOlderDigest(malformed) || needsDigest(&VersionEntry{SchemaDigest: malformed}) {
+			t.Fatal("unexpected upgrade")
+		}
+	}
+	v := copyFixture(t, "edited")
+	if err := v.Load(); err != nil {
+		t.Fatal(err)
+	}
+	for i := range v.Manifest.Versions {
+		v.Manifest.Versions[i].SchemaDigest = old
+	}
+	if err := v.saveManifest(v.Manifest); err != nil {
+		t.Fatal(err)
+	}
+	before := string(manifestBytes(t, v))
+	current := v.Manifest.Versions[2]
+	want := mustDigest(t, readFixtureSnapshot(t, "edited", "v003"))
+	if v.VersionDigest(&current) != want || v.VersionDigest(&v.Manifest.Versions[0]) != "" || string(manifestBytes(t, v)) != before {
+		t.Fatal("read-only comparison failed")
+	}
+	results, err := v.MigrateSchemaDigests()
+	if err != nil || len(results) != 3 || !results[0].Skipped || results[2].PreviousDigest != old {
+		t.Fatalf("upgrade: %+v %v", results, err)
+	}
+	if err := v.Load(); err != nil {
+		t.Fatal(err)
+	}
+	versions := v.Manifest.Versions
+	if versions[0].SchemaDigest != old || versions[1].SchemaDigest != "" || versions[1].SchemaDigestError == "" || versions[2].SchemaDigest != want || versions[2].Hash != current.Hash {
+		t.Fatal("unexpected upgraded identities")
+	}
+	again, err := v.MigrateSchemaDigests()
+	if err != nil || len(again) != 1 || !again[0].Skipped {
+		t.Fatalf("repeat: %+v %v", again, err)
+	}
 }

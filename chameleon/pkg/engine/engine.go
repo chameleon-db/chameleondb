@@ -71,6 +71,9 @@ func NewEngineAt(projectDir string) (*Engine, error) {
 		return nil, err
 	}
 
+	if err := eng.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	return eng, nil
 }
 
@@ -112,6 +115,7 @@ func (e *Engine) loadSchemaFromString(input string) (*Schema, error) {
 	if err := json.Unmarshal([]byte(schemaJSON), &schema); err != nil {
 		return nil, fmt.Errorf("failed to deserialize schema: %w", err)
 	}
+	schema.runtime, schema.runtimeErr = schema.runtimeEntities()
 	e.schema = &schema
 	return &schema, nil
 }
@@ -210,18 +214,25 @@ func (e *Engine) GenerateMigration() (string, error) {
 
 // Mutation API (uses registry pattern)
 
-// Insert starts a new INSERT mutation
-func (e *Engine) Insert(entity string) InsertMutation {
-	if e.schema == nil {
-		return newInvalidInsertMutation(fmt.Errorf("schema not loaded"))
+func (e *Engine) runtimeMutationFactory() (MutationFactory, error) {
+	if err := e.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
 	}
 	if e.connector == nil {
-		return newInvalidInsertMutation(fmt.Errorf("not connected - call Connect() first"))
+		return nil, fmt.Errorf("not connected - call Connect() first")
 	}
-
 	factory := getMutationFactory()
 	if factory == nil {
-		return newInvalidInsertMutation(fmt.Errorf("no mutation factory registered"))
+		return nil, fmt.Errorf("no mutation factory registered")
+	}
+	return factory, nil
+}
+
+// Insert starts a new INSERT mutation
+func (e *Engine) Insert(entity string) InsertMutation {
+	factory, err := e.runtimeMutationFactory()
+	if err != nil {
+		return newInvalidInsertMutation(err)
 	}
 	mutation := factory.NewInsert(entity, e.schema, e.connector)
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
@@ -230,20 +241,32 @@ func (e *Engine) Insert(entity string) InsertMutation {
 	return mutation
 }
 
-// Update starts a new UPDATE mutation
-func (e *Engine) Update(entity string) UpdateMutation {
-	if e.schema == nil {
-		return newInvalidUpdateMutation(fmt.Errorf("schema not loaded"))
+// Get returns the row identified by a scalar or a complete logical Key.
+func (e *Engine) Get(ctx context.Context, entity string, key any) (Row, error) {
+	result, err := e.Query(entity).FilterKey(key).Execute(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if e.connector == nil {
-		return newInvalidUpdateMutation(fmt.Errorf("not connected - call Connect() first"))
+	if len(result.Rows) == 0 {
+		return nil, &NotFoundError{Entity: entity, ID: key}
 	}
+	return result.Rows[0], nil
+}
 
-	factory := getMutationFactory()
-	if factory == nil {
-		return newInvalidUpdateMutation(fmt.Errorf("no mutation factory registered"))
+// Update starts a new UPDATE mutation
+func (e *Engine) Update(entity string, key ...any) UpdateMutation {
+	tuple, err := e.schema.MutationKey(entity, key...)
+	if err != nil {
+		return newInvalidUpdateMutation(err)
+	}
+	factory, err := e.runtimeMutationFactory()
+	if err != nil {
+		return newInvalidUpdateMutation(err)
 	}
 	mutation := factory.NewUpdate(entity, e.schema, e.connector)
+	for i, name := range tuple.Fields {
+		mutation = mutation.Filter(name, "eq", tuple.Values[i])
+	}
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
 		setter.SetDebugContext(e.Debug)
 	}
@@ -251,19 +274,19 @@ func (e *Engine) Update(entity string) UpdateMutation {
 }
 
 // Delete starts a new DELETE mutation
-func (e *Engine) Delete(entity string) DeleteMutation {
-	if e.schema == nil {
-		return newInvalidDeleteMutation(fmt.Errorf("schema not loaded"))
+func (e *Engine) Delete(entity string, key ...any) DeleteMutation {
+	tuple, err := e.schema.MutationKey(entity, key...)
+	if err != nil {
+		return newInvalidDeleteMutation(err)
 	}
-	if e.connector == nil {
-		return newInvalidDeleteMutation(fmt.Errorf("not connected - call Connect() first"))
-	}
-
-	factory := getMutationFactory()
-	if factory == nil {
-		return newInvalidDeleteMutation(fmt.Errorf("no mutation factory registered"))
+	factory, err := e.runtimeMutationFactory()
+	if err != nil {
+		return newInvalidDeleteMutation(err)
 	}
 	mutation := factory.NewDelete(entity, e.schema, e.connector)
+	for i, name := range tuple.Fields {
+		mutation = mutation.Filter(name, "eq", tuple.Values[i])
+	}
 	if setter, ok := mutation.(interface{ SetDebugContext(*DebugContext) }); ok {
 		setter.SetDebugContext(e.Debug)
 	}

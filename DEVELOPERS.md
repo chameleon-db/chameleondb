@@ -27,7 +27,7 @@ The Go code calls the Rust core through cgo. The Rust library must be built befo
 | Tool | Version | Notes |
 |---|---|---|
 | Rust | stable toolchain | `cargo`, `clippy`. The README badge says 1.75+; the exact minimum is not verified. |
-| Go | 1.26.11 or newer | taken from `chameleon/go.mod` |
+| Go | 1.26.12 or newer | taken from `chameleon/go.mod` |
 | C toolchain | any | needed by cgo |
 | Docker with Compose | recent | integration tests start PostgreSQL 16 through `docker compose`; not needed if you point them at an existing PostgreSQL (below) |
 | make | any | |
@@ -135,20 +135,42 @@ Before opening a pull request, run:
 ```bash
 make sanity        # offline, no Docker, about a minute the first time
 make sanity-full   # also integration tests (Docker) and dependency audits
+make coverage-go   # Go unit and integration coverage profiles (Docker)
 ```
 
-`make sanity` runs what pull-request CI runs: `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `gofmt`, `go vet` and the Go unit tests. It runs every step and lists the failures at the end; `SANITY_VERBOSE=1` streams the output of each step. `make sanity-full` adds `make test-integration` (needs Docker) and the audits (`cargo audit` if installed, and `govulncheck`, which needs network access). The list lives in `scripts/sanity.sh`; keep it in step with `.github/workflows/lint.yml` and `coverage.yml`.
+`make coverage-go` is optional. It writes `chameleon/coverage-go-unit.out` and
+`chameleon/coverage-go-integration.out` using the same test targets as CI.
+Both use `-coverpkg=./...` so calls into other Go packages in the module count
+toward coverage. Separately launched CLI binaries are outside these profiles.
+Codecov combines the Go and Rust reports to measure coverage of the PR diff.
+
+`make sanity` runs the ADR-0019 literal check (`make check-runtime-identity`), `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test`, `gofmt`, `go vet` and the Go unit tests. It runs every step and lists the failures at the end; `SANITY_VERBOSE=1` streams the output of each step. `make sanity-full` adds `make test-integration` (needs Docker) and the audits (`cargo audit` if installed, and `govulncheck`, which needs network access). The list lives in `scripts/sanity.sh`; keep it in step with `.github/workflows/lint.yml` and `coverage.yml`.
 
 CI (`.github/workflows/lint.yml`) runs these on every pull request:
 
 | Check | Kind | Notes |
 |---|---|---|
-| `Rust clippy` (`cargo clippy --all-targets`) | required | Fails on any error (default-deny lints). Warnings are reported, not yet fatal. |
+| `Rust clippy` (`make check-runtime-identity` and `cargo clippy --all-targets`) | required | Fails on any error (default-deny lints). Warnings are reported, not yet fatal. |
 | `Go lint` (`gofmt -l`, `go vet ./...`) | required | |
-| `Rust format (non-blocking)` | non-blocking | `cargo fmt --check` does not pass on the current tree; a formatting-only change is pending. |
-| `Dependency audit (non-blocking)` | non-blocking | `cargo audit` and `govulncheck`. Read the result; it does not fail the run yet. |
+| `Rust format (non-blocking)` | non-blocking | Runs `cargo fmt --check` and reports formatting differences. |
+| `Dependency audit` | optional for branch protection | Findings from `cargo audit` or `govulncheck` fail the workflow. The audit also runs alone on Mondays at 06:17 UTC. |
 
 Tests and coverage run in `coverage.yml`. A non-blocking check must not be added to branch protection. "Required" means that you mark the check as required in the repository's branch protection settings; the workflow alone does not enforce it.
+
+### Local v1.5 release acceptance
+
+Run `scripts/v1.5-acceptance.sh` from a checkout with Docker Compose,
+`psql`, `cargo-audit` and the other `sanity-full` prerequisites. Use the
+default disposable PostgreSQL 16 service. The integration suite recreates
+the test database's public schema and creates separate corpus databases.
+Do not point the tests at data you need.
+
+The script runs `make sanity-full` once and checks that the required tests
+actually ran, including the server major version, corpus round trips, repeated
+DDL, CLI no-op applies, vault upgrade and example checks. Missing tools or
+skipped acceptance cases fail the run. Run `scripts/test-v1.5-acceptance.sh`
+for the script's offline failure cases. Verify hosted Codecov and the
+claims review separately before tagging.
 
 ## Working on the Rust core
 

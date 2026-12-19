@@ -1,8 +1,8 @@
 //! Front-end from the parsed DSL (`ast::Schema`) to the canonical model.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
-use crate::ast::{BackendAnnotation, Entity, RelationKind, Schema};
+use crate::ast::{BackendAnnotation, Entity, Relation, RelationKind, Schema};
 
 use super::model::*;
 use super::vocabulary::{canonical_default, canonical_type, column_name, is_storable, table_name};
@@ -19,7 +19,7 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
     // Entities, keyed by table name so that collisions are detected.
     let mut by_table: BTreeMap<String, &Entity> = BTreeMap::new();
     for entity in &schema.entities {
-        let table = table_name(&entity.name);
+        let table = table_name(entity, schema.naming);
         if !is_storable(&table) {
             return Err(CanonicalError::InvalidStorageName {
                 path: entity.name.clone(),
@@ -40,94 +40,36 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
         tables.insert(table.clone(), build_table(table, entity, &mut unsupported)?);
     }
 
-    // Foreign keys come from has-many relations, as in the migration
-    // generator: `Owner.items: [Item] via owner_id` puts a key on Item's
-    // table that references Owner's primary key.
+    let mut fields = Vec::new();
     let mut relations = Vec::new();
-    for entity in &schema.entities {
-        for relation in entity.sorted_relations() {
-            let path = format!("{}.{}", entity.name, relation.name);
-            let target = schema.get_entity(&relation.target_entity).ok_or_else(|| {
-                CanonicalError::UnknownEntity {
-                    path: path.clone(),
-                    entity: relation.target_entity.clone(),
-                }
-            })?;
-
-            if relation.through.is_some() {
-                unsupported.push(Unsupported {
-                    construct: "relation_through".to_string(),
-                    detail: format!(
-                        "through {}",
-                        relation.through.as_deref().unwrap_or_default()
-                    ),
-                    path: path.clone(),
-                });
-            }
-
-            let kind = match relation.kind {
-                RelationKind::HasMany => "has_many",
-                RelationKind::BelongsTo => "belongs_to",
-                RelationKind::HasOne | RelationKind::ManyToMany => {
-                    unsupported.push(Unsupported {
-                        construct: "relation_kind".to_string(),
-                        detail: match relation.kind {
-                            RelationKind::HasOne => "has_one",
-                            _ => "many_to_many",
-                        }
-                        .to_string(),
-                        path,
-                    });
-                    continue;
-                }
-            };
-
-            let key = match relation.kind {
-                RelationKind::HasMany => relation.foreign_key.clone(),
-                // Unresolved (missing or ambiguous) keys stay `null`.
-                _ => schema.belongs_to_key(entity, relation).ok(),
-            };
-
-            if relation.kind == RelationKind::HasMany {
-                if let Some(fk) = &relation.foreign_key {
-                    let owner_table = table_name(&entity.name);
-                    let owner_pk = tables
-                        .get(&owner_table)
-                        .map(|t| t.primary_key.clone())
-                        .unwrap_or_default();
-                    if owner_pk.is_empty() {
-                        return Err(CanonicalError::MissingPrimaryKey {
-                            path: path.clone(),
-                            entity: entity.name.clone(),
-                        });
-                    }
-                    let child = tables.get_mut(&table_name(&target.name)).ok_or_else(|| {
-                        CanonicalError::UnknownEntity {
-                            path: path.clone(),
-                            entity: target.name.clone(),
-                        }
-                    })?;
-                    child.foreign_keys.push(ForeignKey {
-                        columns: vec![column_name(fk)],
-                        referenced_columns: owner_pk,
-                        referenced_table: owner_table,
-                    });
-                }
-            }
-
-            relations.push(LogicalRelation {
+    // A referencing table and its ordered columns identify one constraint.
+    let mut keys = BTreeMap::new();
+    for entity in by_table.values() {
+        for field in entity.sorted_fields() {
+            fields.push(LogicalField {
+                column: column_name(entity, &field.name),
                 entity: entity.name.clone(),
-                key: key.map(|k| column_name(&k)),
-                kind: kind.to_string(),
-                name: relation.name.clone(),
-                target: target.name.clone(),
+                name: field.name.clone(),
             });
         }
+        for relation in entity.sorted_relations() {
+            relations.push(build_relation(
+                schema,
+                entity,
+                relation,
+                &mut keys,
+                &mut unsupported,
+            )?);
+        }
     }
-
-    for table in tables.values_mut() {
-        table.foreign_keys.sort();
-        table.foreign_keys.dedup();
+    for ((child, _), (fk, path)) in keys {
+        let table = tables
+            .get_mut(&child)
+            .ok_or(CanonicalError::UnknownEntity {
+                path,
+                entity: child,
+            })?;
+        table.foreign_keys.push(fk);
     }
 
     let mut entities: Vec<EntityName> = by_table
@@ -138,7 +80,8 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
         })
         .collect();
     entities.sort();
-    relations.sort();
+    fields.sort_by(|a, b| (&a.entity, &a.name).cmp(&(&b.entity, &b.name)));
+    relations.sort_by(|a, b| (&a.entity, &a.name).cmp(&(&b.entity, &b.name)));
     unsupported.sort();
     unsupported.dedup();
 
@@ -146,6 +89,8 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
         format: FORMAT.to_string(),
         logical: Logical {
             entities,
+            fields,
+            naming: schema.naming,
             relations,
         },
         storage: Storage {
@@ -153,6 +98,108 @@ pub fn canonicalize(schema: &Schema) -> Result<CanonicalSchema, CanonicalError> 
         },
         unsupported,
     })
+}
+
+// (referencing table, ordered columns) -> (constraint, first declaration path).
+type KeyDeclarations = BTreeMap<(String, Vec<String>), (ForeignKey, String)>;
+
+fn build_relation(
+    schema: &Schema,
+    entity: &Entity,
+    relation: &Relation,
+    keys: &mut KeyDeclarations,
+    unsupported: &mut Vec<Unsupported>,
+) -> Result<LogicalRelation, CanonicalError> {
+    let path = format!("{}.{}", entity.name, relation.name);
+    let target = schema.get_entity(&relation.target_entity).ok_or_else(|| {
+        CanonicalError::UnknownEntity {
+            path: path.clone(),
+            entity: relation.target_entity.clone(),
+        }
+    })?;
+    let kind = match relation.kind {
+        RelationKind::HasMany => "has_many",
+        RelationKind::BelongsTo => "belongs_to",
+        RelationKind::HasOne => "has_one",
+        RelationKind::ManyToMany => "many_to_many",
+    };
+    let mut logical = LogicalRelation {
+        entity: entity.name.clone(),
+        kind: kind.into(),
+        name: relation.name.clone(),
+        source_columns: None,
+        target: target.name.clone(),
+        target_columns: None,
+    };
+    let many = relation.kind == RelationKind::HasMany;
+    if let Some(through) = &relation.through {
+        unsupported.push(Unsupported {
+            construct: "relation_through".into(),
+            detail: format!("through {through}"),
+            path,
+        });
+    } else if !many && relation.kind != RelationKind::BelongsTo {
+        unsupported.push(Unsupported {
+            construct: "relation_kind".into(),
+            detail: kind.into(),
+            path,
+        });
+    } else if let Ok(key) = schema.relation_key(entity, relation) {
+        let (owner, child) = if many {
+            (entity, target)
+        } else {
+            (target, entity)
+        };
+        let referenced_table = table_name(owner, schema.naming);
+        let referenced_columns: Vec<_> = relation
+            .referenced_fields(owner)
+            .iter()
+            .map(|field| column_name(owner, field))
+            .collect();
+        if referenced_columns.is_empty() {
+            return Err(CanonicalError::MissingPrimaryKey {
+                path,
+                entity: owner.name.clone(),
+            });
+        }
+        let columns: Vec<_> = key.iter().map(|field| column_name(child, field)).collect();
+        let (source, destination) = if many {
+            (&referenced_columns, &columns)
+        } else {
+            (&columns, &referenced_columns)
+        };
+        logical.source_columns = Some(source.clone());
+        logical.target_columns = Some(destination.clone());
+        let identity = (table_name(child, schema.naming), columns.clone());
+        let fk = ForeignKey {
+            columns,
+            on_delete: relation.options.on_delete,
+            on_update: relation.options.on_update,
+            referenced_columns,
+            referenced_table,
+        };
+        match keys.entry(identity) {
+            Entry::Vacant(entry) => {
+                entry.insert((fk, path));
+            }
+            Entry::Occupied(entry) => {
+                let (previous, first) = entry.get();
+                if previous != &fk {
+                    return Err(CanonicalError::ConflictingKeys {
+                        first: first.clone(),
+                        second: path,
+                    });
+                }
+            }
+        }
+    } else {
+        unsupported.push(Unsupported {
+            construct: "unresolved_relation".into(),
+            detail: kind.into(),
+            path,
+        });
+    }
+    Ok(logical)
 }
 
 fn build_table(
@@ -168,7 +215,7 @@ fn build_table(
 
     for field in entity.sorted_fields() {
         let path = format!("{}.{}", entity.name, field.name);
-        let name = column_name(&field.name);
+        let name = column_name(entity, &field.name);
         if !is_storable(&name) {
             return Err(CanonicalError::InvalidStorageName { path, name });
         }
@@ -209,8 +256,8 @@ fn build_table(
     }
 
     if primary_key.len() > 1 {
-        // The DSL has no syntax for a composite key and the AST keeps no
-        // declaration order, so the key order would be invented.
+        // An unchecked AST with multiple field-level primary flags has
+        // no key order. Only an entity-level declaration specifies it.
         unsupported.push(Unsupported {
             construct: "composite_primary_key".to_string(),
             detail: primary_key.iter().cloned().collect::<Vec<_>>().join(","),
@@ -218,6 +265,17 @@ fn build_table(
         });
     }
 
+    let storage_key = |key: &Vec<String>| {
+        key.iter()
+            .map(|field| column_name(entity, field))
+            .collect::<Vec<_>>()
+    };
+    unique.extend(entity.storage.unique.iter().map(storage_key));
+    let primary_key = if entity.storage.primary.is_empty() {
+        primary_key.into_iter().collect()
+    } else {
+        storage_key(&entity.storage.primary)
+    };
     unique.sort();
     unique.dedup();
 
@@ -225,7 +283,7 @@ fn build_table(
         columns: columns.into_values().collect(),
         foreign_keys: Vec::new(),
         name: table.to_string(),
-        primary_key: primary_key.into_iter().collect(),
+        primary_key,
         unique,
     })
 }

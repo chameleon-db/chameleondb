@@ -49,6 +49,8 @@ The name of a table is derived, not declared. `entity_to_table` (`chameleon-core
 8. **Go keeps no naming logic.** It asks the core, as today, now with the schema in hand (the strategy and overrides come from the loaded schema, not from a global function).
 9. **No automatic renaming.** Migrations stay create-only. A schema whose names changed (for example moving from `plural` to `exact`, or the `quizs` fix of #117) creates new tables next to the old ones; `plan`/`migrate --dry-run` tells the user (E3 adds the real rename plan).
 
+**Clarifications (2026-12-17).** Decision 6: `logical.fields` records every data field with its column, sorted by `(entity, name)`, and `logical.naming` records the strategy. A logical field rename changes the digest, as a relation rename does (ADR-0005 decision 8). Decision 7: the schema generated from a database uses strategy `exact`; logical names of inferred entities are derived deterministically and are not part of any database comparison, which compares `storage` only (ADR-0005 decision 6).
+
 ## Consequences
 
 - **Breaking, once.** Digests change (`chm2`), table names resolve through the schema, and quoting changes the DDL text. All of it ships in v1.5.0-alpha with one migration guide. Nothing created by v1.4 is altered.

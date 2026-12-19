@@ -97,6 +97,7 @@ func (e *Engine) LoadSchemaFromStringRaw(input string) (*Schema, string, error) 
 		return nil, "", fmt.Errorf("failed to deserialize schema: %w", err)
 	}
 
+	schema.runtime, schema.runtimeErr = schema.runtimeEntities()
 	e.schema = &schema
 	return &schema, "", nil
 }

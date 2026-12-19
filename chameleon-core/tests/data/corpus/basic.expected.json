@@ -1,0 +1,220 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "order_id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "price",
+            "nullable": false,
+            "type": "decimal"
+          },
+          {
+            "default": null,
+            "name": "quantity",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "order_id"
+            ],
+            "on_delete": null,
+            "on_update": null,
+            "referenced_columns": [
+              "id"
+            ],
+            "referenced_table": "orders"
+          }
+        ],
+        "name": "order_items",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": {
+              "kind": "function",
+              "value": "now"
+            },
+            "name": "created_at",
+            "nullable": false,
+            "type": "instant"
+          },
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "status",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "total",
+            "nullable": false,
+            "type": "decimal"
+          },
+          {
+            "default": null,
+            "name": "user_id",
+            "nullable": false,
+            "type": "uuid"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "user_id"
+            ],
+            "on_delete": null,
+            "on_update": null,
+            "referenced_columns": [
+              "id"
+            ],
+            "referenced_table": "users"
+          }
+        ],
+        "name": "orders",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "monthly_sales",
+            "nullable": false,
+            "type": "decimal"
+          },
+          {
+            "default": null,
+            "name": "name",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "price",
+            "nullable": false,
+            "type": "decimal"
+          },
+          {
+            "default": null,
+            "name": "stock",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "tags",
+            "nullable": false,
+            "type": "array<string>"
+          },
+          {
+            "default": null,
+            "name": "views_today",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "products",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "age",
+            "nullable": true,
+            "type": "int64"
+          },
+          {
+            "default": {
+              "kind": "function",
+              "value": "now"
+            },
+            "name": "created_at",
+            "nullable": false,
+            "type": "instant"
+          },
+          {
+            "default": null,
+            "name": "email",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "uuid"
+          },
+          {
+            "default": null,
+            "name": "monthly_spent",
+            "nullable": false,
+            "type": "decimal"
+          },
+          {
+            "default": null,
+            "name": "name",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "session",
+            "nullable": false,
+            "type": "string"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "users",
+        "primary_key": [
+          "id"
+        ],
+        "unique": [
+          [
+            "email"
+          ]
+        ]
+      }
+    ]
+  },
+  "unsupported": []
+}

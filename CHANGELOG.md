@@ -8,14 +8,80 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Breaking
+
+- Declared schema digests move from `chm1` to `chm2`. The new format includes
+  naming policy, physical mappings, relation names and referential actions.
+  Consumers that parse the digest prefix must recognize the new format.
+- PostgreSQL identifiers are quoted with their case preserved. A v1.4 field
+  `displayName` could be stored as `displayname`. A query for `"displayName"`
+  now fails there. Lowercase snake_case columns are unaffected.
+- Default English plurals change for endings x, z, ch and sh, including
+  `Quiz` → `quizzes` and `Buzz` → `buzzes` (#117).
+- A resolved belongs-to relation now creates a foreign key on a new table
+  even without the inverse relation. Conflicting declarations fail validation.
+- Building from source or using the Go library requires Go 1.26.12 or newer.
+
+### Migration notes
+
+- Read the [upgrade guide](docs/migration/v1.5.md) ([Español](docs/migration/v1.5.es.md)).
+  Run `verify --json`, validate and preview. Check real names independently.
+  An up-to-date vault can suppress SQL even if the physical names differ.
+- `migrate` leaves existing tables alone. Rename a folded column manually or
+  map it with `@column("displayname")`. If changed DDL runs with a new table
+  name it creates a new empty table alongside the old one. Keep `@table("quizs")`
+  or arrange the manual rename before applying.
+- `verify` flags recorded `chm1` digests with `older_format`. Preview computes
+  comparisons in memory. The first eligible apply records new digests or
+  conversion errors and logs prior digests without rewriting snapshot bytes.
+
+### Added
+
+- `naming plural;`, `naming exact;`, `@table` and `@column`. The Go runtime
+  and `playground-sql` resolve names through Rust.
+- Ordered composite primary, unique and foreign keys, alternate unique
+  targets, `on delete` and `on update`. Use `keyless;` explicitly for
+  tables without a primary key.
+- `engine.Key` for composite identity in `Get`, `FilterKey`, `Update` and
+  `Delete`. Single-field keys still accept scalars. Incomplete identities
+  fail before execution. Includes match ordered column pairs.
+- JSON v1 adds `foreign_keys` and `unsupported` to introspection and optional
+  `differences` to migration execution. See the [CLI contract](docs/cli-reference.md#json-output-and-exit-codes).
+- `make corpus` validates and loads the PostgreSQL fixtures. `make check-runtime-identity`
+  checks for hard-coded row identity. `scripts/v1.5-acceptance.sh` runs the
+  full local checks and verifies PostgreSQL 16 and the corpus and example counts.
+
+### Changed
+
+- The Go minimum is 1.26.12 (was 1.26.11). `govulncheck` reported GO-2026-7052 (excessive CPU use in `net/http/httputil` when a reverse proxy forwards many trailers) in `net/http` of Go 1.26.11 as reachable from the code, fixed in Go 1.26.12. Release binaries are built with Go 1.26.12.
+- The repository tracks `chameleon-core/Cargo.lock`. CI and release workflows
+  run `cargo build --locked`.
+- The dependency audit also runs weekly. Findings from `cargo audit` or
+  `govulncheck` fail the workflow. The audit remains optional for branch protection.
+- The managed integration database gets a random password per run. Docker
+  publishes its port only on loopback. Set `TEST_DB_EXTERNAL=1` to use an
+  existing test database.
+- Self-references stay inline in `CREATE TABLE` and generate no `CH001`
+  notice on existing tables. Without cycles between distinct tables, DDL
+  uses ordered `CREATE TABLE IF NOT EXISTS` statements. Only cycles
+  between two or more tables require a `DO` block. It only adds
+  delayed constraints to tables created by that run. For an existing owner,
+  a missing name produces `CH001`. An equivalent constraint under another
+  name is also reported as missing.
+- PostgreSQL introspection emits `naming exact;`, keeps plural suffixes and
+  generates belongs-to relations, arrays and supported defaults. It reports
+  partitioned roots, column mapping gaps and unsupported constraints and
+  indexes. See [catalog coverage](docs/cli-reference.md#postgresql-object-coverage).
+- FFI functions document pointer, ownership and error contracts.
+- Reference documentation moved to docs.chameleondb.dev. `docs/en` and
+  `docs/es` keep the introduction, quick start and security model.
+  `docs/sp` was renamed to `docs/es` and the security model was translated.
+
 ### Fixed
-- `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
 
-### Changed
-- FFI functions document their pointer, ownership and error contracts (`# Safety`). `cargo clippy --all-targets` reports no warnings.
-
-### Changed
-- Documentation: reference documentation now lives on docs.chameleondb.dev. `docs/en` and `docs/es` keep the introduction, the quick start and the security model. `docs/sp` was renamed to `docs/es`; the Spanish security model was translated from the current English text.
+- Introspection now returns foreign keys and preserves each composite
+  unique constraint as one ordered key.
+- `chameleon_validate_schema` returns an error when `error_out` is null.
 
 ---
 

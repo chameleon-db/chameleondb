@@ -3,6 +3,8 @@
     "Name": "canon_foreign_events",
     "Columns": [
       {
+        "Position": 1,
+        "Generated": true,
         "Name": "id",
         "Type": "bigint",
         "Nullable": false,
@@ -12,15 +14,19 @@
         "ForeignKey": null
       },
       {
+        "Position": 2,
+        "Generated": false,
         "Name": "code",
-        "Type": "character varying",
+        "Type": "character varying(50)",
         "Nullable": false,
         "PrimaryKey": false,
-        "Unique": true,
+        "Unique": false,
         "DefaultVal": null,
         "ForeignKey": null
       },
       {
+        "Position": 3,
+        "Generated": false,
         "Name": "small",
         "Type": "smallint",
         "Nullable": false,
@@ -30,6 +36,8 @@
         "ForeignKey": null
       },
       {
+        "Position": 4,
+        "Generated": false,
         "Name": "happened_at",
         "Type": "timestamp with time zone",
         "Nullable": false,
@@ -39,17 +47,10 @@
         "ForeignKey": null
       },
       {
+        "Position": 5,
+        "Generated": false,
         "Name": "day",
         "Type": "date",
-        "Nullable": true,
-        "PrimaryKey": false,
-        "Unique": true,
-        "DefaultVal": null,
-        "ForeignKey": null
-      },
-      {
-        "Name": "amount",
-        "Type": "numeric",
         "Nullable": true,
         "PrimaryKey": false,
         "Unique": false,
@@ -57,6 +58,19 @@
         "ForeignKey": null
       },
       {
+        "Position": 6,
+        "Generated": false,
+        "Name": "amount",
+        "Type": "numeric(10,2)",
+        "Nullable": true,
+        "PrimaryKey": false,
+        "Unique": false,
+        "DefaultVal": null,
+        "ForeignKey": null
+      },
+      {
+        "Position": 7,
+        "Generated": false,
         "Name": "payload",
         "Type": "jsonb",
         "Nullable": true,
@@ -64,6 +78,23 @@
         "Unique": false,
         "DefaultVal": null,
         "ForeignKey": null
+      }
+    ],
+    "PrimaryKey": [
+      "id"
+    ],
+    "Unique": [
+      [
+        "code",
+        "day"
+      ]
+    ],
+    "ForeignKeys": [],
+    "Unsupported": [
+      {
+        "construct": "check_constraint",
+        "detail": "Check constraint",
+        "path": "canon_foreign_events.canon_foreign_events_amount_check"
       }
     ]
   }

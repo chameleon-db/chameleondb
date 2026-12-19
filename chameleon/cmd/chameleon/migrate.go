@@ -21,6 +21,7 @@ import (
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine"
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/vault"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var (
@@ -297,6 +298,14 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 
 		printSuccess("Schema loaded and validated")
 
+		// Preflight the complete DDL before changing the vault or returning up to date.
+		printInfo("Generating migration SQL...")
+		migrationSQL, err := eng.GenerateMigration()
+		if err != nil {
+			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "generate"})
+			return cliout.Errorf(cliout.CodeInternal, "failed to generate migration: %w", err)
+		}
+
 		// The merged schema is saved for vault registration and for 'verify'.
 		// A preview works on a temporary copy and leaves the saved one alone.
 		mergedSchemaPath := cfg.Schema.MergedOutput
@@ -338,7 +347,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 			return cliout.Errorf(cliout.CodeInternal, "failed to load current state: %w", err)
 		}
 
-		// Versions registered before v1.4.0 have no schema digest. An apply
+		// Versions with missing or chm1 digests need a refresh. An apply
 		// records them now (the integrity check above has passed); a preview
 		// computes them in memory and writes nothing.
 		if !preview {
@@ -386,13 +395,6 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		report.PendingUnapplied = hasPendingUnappliedVersion
 		report.Summary = changesSummary
 
-		// Generate migration
-		printInfo("Generating migration SQL...")
-		migrationSQL, err := eng.GenerateMigration()
-		if err != nil {
-			journalLogger.LogError("migrate", err, map[string]interface{}{"action": "generate"})
-			return cliout.Errorf(cliout.CodeInternal, "failed to generate migration: %w", err)
-		}
 		printSuccess("Migration SQL generated")
 		report.SQL = migrationSQL
 
@@ -405,7 +407,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		fmt.Println("─────────────────────────────────────────────────")
 		fmt.Println()
 		printInfo("This migration is create-only: it never drops or alters data.")
-		printWarning("Tables that already exist are NOT modified. Changes to existing tables (new columns, type changes) are not applied yet; apply them manually.")
+		printWarning("Tables that already exist are NOT modified. Changed storage names can create new tables alongside the old ones. Rename existing tables or columns manually before applying.")
 		fmt.Println()
 
 		if preview {
@@ -444,7 +446,7 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 		connCtx, connCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer connCancel()
 
-		conn, err := pgx.Connect(connCtx, cfg.Database.ConnectionString)
+		conn, err := connectMigration(connCtx, cfg.Database.ConnectionString, report)
 		if err != nil {
 			currentState.Status = "pending_migration"
 			if saveErr := stateTracker.SaveCurrent(currentState); saveErr != nil {
@@ -606,21 +608,38 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 	},
 }
 
-// migrateReport is the data of the --json envelope for migrate. sql is the
-// plan; it is always present when there are changes, applied or not.
+// Only notices emitted by the deferred constraint guard are differences.
+func connectMigration(ctx context.Context, url string, report *migrateReport) (*pgx.Conn, error) {
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	cfg.OnNotice = report.onNotice
+	return pgx.ConnectConfig(ctx, cfg)
+}
+
+func (report *migrateReport) onNotice(_ *pgconn.PgConn, n *pgconn.Notice) {
+	if n.Code == "CH001" {
+		report.Differences = append(report.Differences, n.Message)
+		printWarning("%s", n.Message)
+	}
+}
+
+// migrateReport includes the SQL plan when changes are detected.
 type migrateReport struct {
-	Mode             string `json:"mode"` // check | dry_run | apply
-	UpToDate         bool   `json:"up_to_date"`
-	Changed          bool   `json:"changed"`
-	PendingUnapplied bool   `json:"pending_unapplied"`
-	Summary          string `json:"summary,omitempty"`
-	SQL              string `json:"sql,omitempty"`
-	Applied          bool   `json:"applied"`
-	Version          string `json:"version,omitempty"`
+	Differences      []string `json:"differences,omitempty"`
+	Mode             string   `json:"mode"` // check | dry_run | apply
+	UpToDate         bool     `json:"up_to_date"`
+	Changed          bool     `json:"changed"`
+	PendingUnapplied bool     `json:"pending_unapplied"`
+	Summary          string   `json:"summary,omitempty"`
+	SQL              string   `json:"sql,omitempty"`
+	Applied          bool     `json:"applied"`
+	Version          string   `json:"version,omitempty"`
 	// Hash is the SHA-256 of the registered snapshot's bytes.
 	Hash string `json:"hash,omitempty"`
 	// SchemaDigest is the canonical digest of the registered version
-	// ("chm1:sha256:<hex>"), its identity. Since v1.4.0.
+	// ("chm2:sha256:<hex>"), its identity. Since v1.4.0.
 	SchemaDigest string `json:"schema_digest,omitempty"`
 	DurationMs   int64  `json:"duration_ms,omitempty"`
 }

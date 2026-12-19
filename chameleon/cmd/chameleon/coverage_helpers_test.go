@@ -151,6 +151,10 @@ entity User {
 		t.Fatal(err)
 	}
 	entity := findSchemaEntity(eng.GetSchema(), "user")
+	meta, err := eng.GetSchema().RuntimeEntity("User")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if entity == nil {
 		t.Fatal("expected case-insensitive entity lookup")
 	}
@@ -164,16 +168,16 @@ entity User {
 	if _, _, err := buildMutationSQL(eng.GetSchema(), &playgroundSQLMutation{Type: "unknown", Entity: "User"}); err == nil {
 		t.Fatal("expected unsupported mutation error")
 	}
-	if _, _, err := buildInsertSQL(entity, &playgroundSQLMutation{Type: "insert", Entity: "User"}); err == nil {
+	if _, _, err := buildInsertSQL(entity, meta, &playgroundSQLMutation{Type: "insert", Entity: "User"}); err == nil {
 		t.Fatal("expected empty insert error")
 	}
-	if _, _, err := buildUpdateSQL(entity, &playgroundSQLMutation{Type: "update", Entity: "User"}); err == nil {
+	if _, _, err := buildUpdateSQL(entity, meta, &playgroundSQLMutation{Type: "update", Entity: "User"}); err == nil {
 		t.Fatal("expected empty update error")
 	}
-	if _, err := buildWhereClauses(entity, []playgroundSQLMutationFilter{{Field: "missing", Op: "eq"}}, new(playgroundParams)); err == nil {
+	if _, err := buildWhereClauses(entity, meta, []playgroundSQLMutationFilter{{Field: "missing", Op: "eq"}}, new(playgroundParams)); err == nil {
 		t.Fatal("expected unknown filter field error")
 	}
-	if _, err := buildWhereClauses(entity, []playgroundSQLMutationFilter{{Field: "id", Op: "unsupported"}}, new(playgroundParams)); err == nil {
+	if _, err := buildWhereClauses(entity, meta, []playgroundSQLMutationFilter{{Field: "id", Op: "unsupported"}}, new(playgroundParams)); err == nil {
 		t.Fatal("expected unsupported operator error")
 	}
 
@@ -208,12 +212,13 @@ entity User {
 		t.Fatal("string helpers returned unexpected values")
 	}
 	for name, want := range map[string]string{"User": "users", "Person": "people", "OrderItem": "order_items", "Category": "categories"} {
-		if got, err := playgroundTableName(&engine.Entity{Name: name}); err != nil || got != want {
-			t.Fatalf("playgroundTableName(%s) = %q, %v; want %q", name, got, err, want)
+		want = "\"" + want + "\""
+		if got, err := (&engine.Schema{Entities: []*engine.Entity{{Name: name}}}).QuoteTable(name); err != nil || got != want {
+			t.Fatalf("QuoteTable(%s) = %q, %v; want %q", name, got, err, want)
 		}
 	}
-	if _, err := playgroundTableName(&engine.Entity{Name: strings.Repeat("A", 70)}); err == nil {
-		t.Fatal("playgroundTableName accepted a table name longer than 63 bytes")
+	if _, err := (&engine.Schema{Entities: []*engine.Entity{{Name: strings.Repeat("A", 70)}}}).QuoteTable(strings.Repeat("A", 70)); err == nil {
+		t.Fatal("QuoteTable accepted a table name longer than 63 bytes")
 	}
 }
 

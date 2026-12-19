@@ -1,5 +1,6 @@
 use crate::ast::Schema;
-use crate::sql::naming::{entity_to_table, quote_ident};
+use crate::canonical::vocabulary::{column_name, table_name};
+use crate::sql::naming::quote_ident;
 use serde_json::{json, Value};
 
 /// Check that a field name exists in the entity and render it as a quoted
@@ -11,7 +12,7 @@ fn quoted_field(entity: &crate::ast::Entity, field_name: &str) -> Result<String,
             field_name, entity.name
         ));
     }
-    quote_ident(field_name).ok_or_else(|| "Invalid identifier".to_string())
+    quote_ident(&column_name(entity, field_name)).ok_or_else(|| "Invalid identifier".to_string())
 }
 
 /// Validate every key of a JSON object against the entity.
@@ -43,16 +44,37 @@ pub fn generate_mutation_sql(mutation: &Value, schema: &Schema) -> Value {
         None => return error_response(&format!("Entity '{}' not found in schema", entity_name)),
     };
 
+    if matches!(mutation_type, "update" | "delete") {
+        if let Some(filters) = mutation.get("filters").and_then(Value::as_object) {
+            let fields = entity.primary_fields();
+            if fields.len() > 1
+                && fields.iter().any(|f| filters.contains_key(f))
+                && !fields
+                    .iter()
+                    .all(|f| filters.get(f).is_some_and(|v| !v.is_null()))
+            {
+                return error_response(&format!(
+                    "{} requires a complete primary key ({})",
+                    entity.name,
+                    fields.join(", ")
+                ));
+            }
+        }
+    }
     match mutation_type {
-        "insert" => generate_insert_sql(mutation, entity),
-        "update" => generate_update_sql(mutation, entity),
-        "delete" => generate_delete_sql(mutation, entity),
+        "insert" => generate_insert_sql(mutation, entity, schema.naming),
+        "update" => generate_update_sql(mutation, entity, schema.naming),
+        "delete" => generate_delete_sql(mutation, entity, schema.naming),
         _ => error_response(&format!("Unknown mutation type: '{}'", mutation_type)),
     }
 }
 
 /// Generate INSERT SQL
-fn generate_insert_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
+fn generate_insert_sql(
+    mutation: &Value,
+    entity: &crate::ast::Entity,
+    naming: crate::ast::Naming,
+) -> Value {
     let fields = match mutation.get("fields").and_then(|v| v.as_object()) {
         Some(f) => f,
         None => return error_response("Missing or invalid 'fields' in INSERT mutation"),
@@ -73,7 +95,7 @@ fn generate_insert_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         params.push(field_name);
     }
 
-    let table_name = match quoted_table(entity) {
+    let table_name = match quoted_table(entity, naming) {
         Ok(t) => t,
         Err(e) => return error_response(&e),
     };
@@ -93,7 +115,11 @@ fn generate_insert_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
 }
 
 /// Generate UPDATE SQL
-fn generate_update_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
+fn generate_update_sql(
+    mutation: &Value,
+    entity: &crate::ast::Entity,
+    naming: crate::ast::Naming,
+) -> Value {
     let fields = match mutation.get("fields").and_then(|v| v.as_object()) {
         Some(f) => f,
         None => return error_response("Missing or invalid 'fields' in UPDATE mutation"),
@@ -112,12 +138,9 @@ fn generate_update_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         Ok(q) => q,
         Err(e) => return error_response(&e),
     };
-    for (field_name, _) in &quoted_fields {
-        if let Some(field) = entity.fields.get(field_name) {
-            if field.primary_key {
-                return error_response("Cannot update primary key");
-            }
-        }
+    let primary = entity.primary_fields();
+    if quoted_fields.iter().any(|(name, _)| primary.contains(name)) {
+        return error_response("Cannot update primary key");
     }
 
     let quoted_filters = match quoted_keys(entity, filters) {
@@ -142,7 +165,7 @@ fn generate_update_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         param_index += 1;
     }
 
-    let table_name = match quoted_table(entity) {
+    let table_name = match quoted_table(entity, naming) {
         Ok(t) => t,
         Err(e) => return error_response(&e),
     };
@@ -162,7 +185,11 @@ fn generate_update_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
 }
 
 /// Generate DELETE SQL
-fn generate_delete_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
+fn generate_delete_sql(
+    mutation: &Value,
+    entity: &crate::ast::Entity,
+    naming: crate::ast::Naming,
+) -> Value {
     let filters = match mutation.get("filters").and_then(|v| v.as_object()) {
         Some(f) => f,
         None => return error_response("Missing or invalid 'filters' in DELETE mutation"),
@@ -185,7 +212,7 @@ fn generate_delete_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
         params.push(filter_field);
     }
 
-    let table_name = match quoted_table(entity) {
+    let table_name = match quoted_table(entity, naming) {
         Ok(t) => t,
         Err(e) => return error_response(&e),
     };
@@ -205,8 +232,8 @@ fn generate_delete_sql(mutation: &Value, entity: &crate::ast::Entity) -> Value {
 
 /// Table of an entity, under the shared naming rule (`sql::naming`), as a
 /// quoted identifier.
-fn quoted_table(entity: &crate::ast::Entity) -> Result<String, String> {
-    let table = entity_to_table(&entity.name);
+fn quoted_table(entity: &crate::ast::Entity, naming: crate::ast::Naming) -> Result<String, String> {
+    let table = table_name(entity, naming);
     quote_ident(&table).ok_or_else(|| format!("Invalid table name for entity '{}'", entity.name))
 }
 
@@ -277,11 +304,17 @@ mod tests {
     #[test]
     fn test_table_uses_shared_naming_rule() {
         let user = Entity::new("User".to_string());
-        assert_eq!(quoted_table(&user).unwrap(), "\"users\"");
+        assert_eq!(
+            quoted_table(&user, Default::default()).unwrap(),
+            "\"users\""
+        );
         let item = Entity::new("HTTPServer".to_string());
-        assert_eq!(quoted_table(&item).unwrap(), "\"http_servers\"");
+        assert_eq!(
+            quoted_table(&item, Default::default()).unwrap(),
+            "\"http_servers\""
+        );
         let long = Entity::new("A".repeat(70));
-        assert!(quoted_table(&long).is_err());
+        assert!(quoted_table(&long, Default::default()).is_err());
     }
 
     // INSERT TESTS
@@ -774,5 +807,39 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("WHERE \"email\"=$1"));
+    }
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn all_mutations_resolve_table_and_column_names() {
+        let schema=crate::parse_schema(r#"naming exact;
+            @table("Order") entity Product { id: int primary @column("ID"), name: string @column("Product Name"), }
+            entity Item { id: int primary, }"#).unwrap();
+        for (kind, expected) in [
+            (
+                "insert",
+                r#"INSERT INTO "Order" ("Product Name") VALUES ($1) RETURNING *"#,
+            ),
+            (
+                "update",
+                r#"UPDATE "Order" SET "Product Name"=$1 WHERE "ID"=$2 RETURNING *"#,
+            ),
+            ("delete", r#"DELETE FROM "Order" WHERE "ID"=$1"#),
+        ] {
+            let result = generate_mutation_sql(
+                &json!({"type":kind,"entity":"Product","fields":{"name":"sample"},"filters":{"id":1}}),
+                &schema,
+            );
+            assert_eq!(result["sql"], expected, "{result}");
+        }
+        let result = generate_mutation_sql(
+            &json!({"type":"delete","entity":"Item","filters":{"id":1}}),
+            &schema,
+        );
+        assert_eq!(result["sql"], r#"DELETE FROM "item" WHERE "id"=$1"#);
     }
 }

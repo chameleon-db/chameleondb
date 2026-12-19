@@ -1,0 +1,101 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "a",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "b",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "pairs",
+        "primary_key": [
+          "a",
+          "b"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "parent",
+            "nullable": true,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "x",
+            "nullable": true,
+            "type": "int64"
+          },
+          {
+            "default": null,
+            "name": "y",
+            "nullable": true,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "samples",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": [
+    {
+      "construct": "partial_index",
+      "detail": "Partial index",
+      "path": "samples.active_x"
+    },
+    {
+      "construct": "set_null_column_list",
+      "detail": "ON DELETE SET NULL (y)",
+      "path": "samples.clear_y"
+    },
+    {
+      "construct": "deferrable_foreign_key",
+      "detail": "Deferrable foreign key",
+      "path": "samples.deferred_parent"
+    },
+    {
+      "construct": "exclusion_constraint",
+      "detail": "Exclusion constraint",
+      "path": "samples.distinct_y"
+    },
+    {
+      "construct": "fk_match_full",
+      "detail": "MATCH FULL",
+      "path": "samples.full_pair"
+    },
+    {
+      "construct": "check_constraint",
+      "detail": "Check constraint",
+      "path": "samples.positive_x"
+    },
+    {
+      "construct": "set_null_column_list",
+      "detail": "ON DELETE SET DEFAULT (x)",
+      "path": "samples.reset_x"
+    }
+  ]
+}

@@ -170,12 +170,15 @@ pub unsafe extern "C" fn chameleon_validate_schema(
                 }
             } else {
                 for err in result.errors {
+                    let position = err
+                        .offset(&schema)
+                        .map(|offset| crate::parser::offset_to_position(c_str, offset));
                     validation_errors.push(ValidationErrorJson {
                         kind: "ValidationError".to_string(),
                         message: err.to_string(),
-                        line: None,
-                        column: None,
-                        snippet: None,
+                        line: position.map(|p| p.0),
+                        column: position.map(|p| p.1),
+                        snippet: position.map(|(l, c)| crate::parser::extract_snippet(c_str, l, c)),
                         suggestion: None,
                     });
                 }
@@ -600,12 +603,107 @@ unsafe fn string_call(
     }
 }
 
+/// Resolve physical names and ordered key columns for a parsed schema.
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_runtime_schema(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |raw| {
+        use crate::canonical::vocabulary::{column_name, table_name};
+        use std::collections::BTreeMap;
+        let schema: Schema = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        let mut result = BTreeMap::new();
+        for entity in &schema.entities {
+            let table = table_name(entity, schema.naming);
+            let fields: BTreeMap<_, _> = entity
+                .fields
+                .keys()
+                .map(|name| (name, column_name(entity, name)))
+                .collect();
+            let key = schema.primary_key(&entity.name).ok_or("unknown entity")?;
+            if result
+                .insert(
+                    &entity.name,
+                    serde_json::json!({"table":table,"columns":fields,"primary":key}),
+                )
+                .is_some()
+            {
+                return Err(format!("duplicate entity {}", entity.name));
+            }
+        }
+        serde_json::to_string(&result).map_err(|e| e.to_string())
+    })
+}
+
+/// Render one physical identifier, preserving case (ADR-0017).
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_quote_ident(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |name| {
+        crate::sql::naming::quote_ident(name).ok_or_else(|| "invalid identifier".into())
+    })
+}
+
 fn entity_to_table(name: &str) -> Result<String, String> {
     Ok(crate::sql::naming::entity_to_table(name))
 }
 
 fn table_to_entity(name: &str) -> Result<String, String> {
     Ok(crate::sql::naming::table_to_entity(name))
+}
+
+/// Resolve the exact naming policy without applying pluralization.
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_exact_table(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |name| {
+        Ok(crate::sql::naming::pascal_to_snake(name))
+    })
+}
+
+/// Compare a DSL declaration with a catalog projection, ignoring logical names.
+///
+/// # Safety
+/// Same contract as chameleon_entity_to_table.
+#[no_mangle]
+pub unsafe extern "C" fn chameleon_diff_observed(
+    input: *const c_char,
+    error_out: *mut *mut c_char,
+) -> *mut c_char {
+    string_call(input, error_out, |raw| {
+        use crate::canonical::{canonicalize_source, diff_schema, DiffMode, Storage};
+        #[derive(serde::Deserialize)]
+        struct Request {
+            source: String,
+            storage: Storage,
+        }
+        let request: Request = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        let declared = canonicalize_source(&request.source).map_err(|e| e.to_string())?;
+        let observed = crate::canonical::CanonicalSchema {
+            storage: request.storage,
+            ..declared.clone()
+        };
+        let differences = diff_schema(&declared, &observed, DiffMode::Observed);
+        Ok(differences
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"))
+    })
 }
 
 fn schema_digest(source: &str) -> Result<String, String> {
@@ -648,7 +746,7 @@ pub unsafe extern "C" fn chameleon_table_to_entity(
     string_call(table_name, error_out, table_to_entity)
 }
 
-/// Canonical digest of a schema, `chm1:sha256:<64 hex>` (ADR-0005): the
+/// Canonical digest of a schema, `chm2:sha256:<64 hex>` (ADR-0005): the
 /// identity of what the schema means, independent of formatting, comments
 /// and declaration order. `source` is `.cham` text; it is parsed, type-checked
 /// and canonicalized.
@@ -716,6 +814,26 @@ mod tests {
     }
 
     #[test]
+    fn observed_storage_ffi_reports_real_differences() {
+        let name = CString::new("OrderItem").unwrap();
+        assert_eq!(
+            naming(chameleon_exact_table, name.as_ptr()),
+            (Some("order_item".into()), None)
+        );
+        let request = CString::new(
+            r#"{"source":"entity Item { id: int primary, }","storage":{"tables":[]}}"#,
+        )
+        .unwrap();
+        let (out, err) = naming(chameleon_diff_observed, request.as_ptr());
+        assert!(err.is_none());
+        assert!(out.unwrap().contains("items"));
+        let malformed = CString::new("{}").unwrap();
+        assert!(naming(chameleon_diff_observed, malformed.as_ptr())
+            .1
+            .is_some());
+    }
+
+    #[test]
     fn test_entity_to_table_ffi() {
         let name = CString::new("OrderItem").unwrap();
         assert_eq!(
@@ -745,6 +863,9 @@ mod tests {
         for f in [
             chameleon_entity_to_table,
             chameleon_table_to_entity,
+            chameleon_quote_ident,
+            chameleon_exact_table,
+            chameleon_diff_observed,
             chameleon_schema_digest,
         ] {
             let (out, err) = naming(f, ptr::null());
@@ -759,6 +880,9 @@ mod tests {
         for f in [
             chameleon_entity_to_table,
             chameleon_table_to_entity,
+            chameleon_quote_ident,
+            chameleon_exact_table,
+            chameleon_diff_observed,
             chameleon_schema_digest,
         ] {
             let (out, err) = naming(f, bytes.as_ptr() as *const c_char);
@@ -789,7 +913,7 @@ mod tests {
         let (out, err) = naming(chameleon_schema_digest, input.as_ptr());
         assert_eq!(err, None);
         assert_eq!(out.as_deref(), Some(expected.as_str()));
-        assert!(out.unwrap().starts_with("chm1:sha256:"));
+        assert!(out.unwrap().starts_with("chm2:sha256:"));
 
         // Formatting and comments do not change the digest.
         let reformatted =
@@ -846,6 +970,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn runtime_schema_keys() {
+        let raw = schema_json(
+            r#"naming exact; entity Pair { a:int, b:int @column("B"), primary (b,a); } entity Log { msg:string, }"#,
+        );
+        unsafe {
+            let mut err = ptr::null_mut();
+            let value = take_json(chameleon_runtime_schema(raw.as_ptr(), &mut err));
+            assert!(err.is_null());
+            assert_eq!(value["Pair"]["primary"], serde_json::json!(["B", "a"]));
+            assert_eq!(value["Log"]["primary"], serde_json::json!([]));
+            assert_eq!(value["Pair"]["table"], "pair");
+            for input in [ptr::null(), c"{}".as_ptr()] {
+                assert!(chameleon_runtime_schema(input, &mut err).is_null());
+                assert!(!err.is_null());
+                chameleon_free_string(err);
+            }
+        }
+    }
+
     /// Schema JSON for `chameleon_generate_migration`, from parsed source.
     fn schema_json(source: &str) -> CString {
         let schema = crate::parser::parse_schema(source).unwrap();
@@ -876,7 +1020,7 @@ mod tests {
 
     #[test]
     fn test_generate_migration_ffi_handles_null_error_out_and_nul_bytes() {
-        let json = schema_json("entity A { id: uuid primary, s: string default \"x\", }");
+        let json = schema_json("entity Sample { id: uuid primary, s: string default \"x\", }");
         unsafe {
             assert_eq!(
                 chameleon_generate_migration(json.as_ptr(), ptr::null_mut()),

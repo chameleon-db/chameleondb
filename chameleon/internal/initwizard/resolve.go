@@ -34,6 +34,7 @@ type Result struct {
 	RunCompose bool
 	// CreateExample says whether to create schemas/example.cham.
 	CreateExample bool
+	ExactNaming   bool
 	// Notes are lines to print at the end (warnings, what was skipped).
 	Notes []string
 }
@@ -115,6 +116,9 @@ func Resolve(p *Prompter, fl Flags, env Env) (Result, error) {
 		res.Notes = append(res.Notes, "schemas/ already has .cham files: the example schema was not created.")
 	} else if fromMenu && !fl.NoExample {
 		res.CreateExample = p.Confirm("Create schemas/example.cham?", true)
+		if res.CreateExample && p.Confirm("Are your schema names in Spanish?", false) {
+			res.ExactNaming = p.Confirm("Use naming exact (snake_case without English pluralization)?", true)
+		}
 	}
 
 	return res, nil

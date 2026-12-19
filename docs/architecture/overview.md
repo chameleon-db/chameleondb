@@ -1,7 +1,6 @@
 # Architecture overview
 
-> **Status:** draft · **Date:** 2026-10-24
-> Part 1 describes the code as reviewed on 2026-10-23. Part 2 is the **proposed target** and is not implemented. Keep the two separate ([ADR-0002](../adr/0002-honest-claims-policy.md)).
+> Part 1 describes the v1.5 candidate. Part 2 is the proposed target ([ADR-0002](../adr/0002-honest-claims-policy.md)).
 
 ## Part 1 — Current architecture
 
@@ -17,20 +16,26 @@ flowchart LR
     VAULT["pkg/vault<br/>versions, integrity modes"]
     INT["internal/<br/>config, state, journal, admin"]
     FFI["internal/ffi<br/>cgo bridge"]
+    OBS["Go catalog reader"]
   end
   subgraph Rust["chameleon-core (Rust)"]
     ABI["C ABI (JSON in / JSON out)"]
     PARSE["parser (LALRPOP) + AST"]
     TC["type checker"]
+    MODEL["chm2 canonical model"]
     GEN["SQL / mutation / migration generators"]
   end
   CLI --> ENG
   CLI --> VAULT
   CLI --> INT
+  CLI --> OBS
+  OBS -->|pgx| PG
+  OBS -->|exact names| FFI
   ENG --> FFI
   VAULT --> FFI
   FFI --> ABI
-  ABI --> PARSE --> TC --> GEN
+  ABI --> PARSE --> TC --> MODEL -->|migration| GEN
+  TC -->|queries| GEN
   ENG -->|pgx| PG[(PostgreSQL)]
 ```
 
@@ -49,7 +54,7 @@ flowchart LR
 | Connector | PostgreSQL connection pool (pgx) | Go |
 | Vault | Store schema versions under `.chameleon/vault`, identify them by canonical digest (computed in Rust through the FFI) and keep the SHA-256 of each stored snapshot, enforce integrity modes (readonly, standard, privileged, emergency), keep an integrity log | Go |
 | Journal and state | Local record of operations and migration state | Go |
-| Introspection | Generate a schema from an existing PostgreSQL database | Go |
+| Introspection | Read a PostgreSQL catalog snapshot, project supported storage and generate a reviewable schema | Go |
 | CLI | User-facing commands ([reference](../cli-reference.md)) | Go |
 | Playground | Local HTTP server for SQL compilation experiments | Go |
 
@@ -57,25 +62,36 @@ flowchart LR
 
 **Check a schema.** `chameleon check|validate file.cham` → Go reads the file → FFI → Rust parses and type-checks → diagnostics returned as JSON → printed.
 
-**Migrate.** `chameleon migrate` → schema is parsed and checked → migration DDL generated in Rust → vault registers the schema version (canonical digest and snapshot hash, mode check) → DDL executed through pgx → journal and migration state updated.
+**Migrate.** The CLI checks the merged declaration and asks Rust for DDL.
+A preview leaves the vault and database unchanged. An eligible apply can
+refresh older digest metadata before the no-change return. If work is due,
+the CLI registers or retries a version, executes the DDL through pgx and
+records the result. Registration alone does not establish a successful apply.
+See the [upgrade guide](../migration/v1.5.md).
+
+**Observe.** Go reads PostgreSQL catalog tables in a repeatable-read,
+read-only transaction. The supported projection retains ordered keys and
+records unsupported constructs separately. The DSL generator uses the raw
+catalog so a type limitation cannot turn a keyed table into a keyless one.
+Corpus tests canonicalize the generated DSL and compare storage through
+the Rust FFI in observed mode. The CLI exposes introspection and findings.
+A general drift command remains planned.
 
 **Query.** Application code uses the engine API (`Filter`, `Include`, `OrderBy`, …) → query description serialised to JSON → Rust generates SQL → Go executes it through the connection pool → rows are mapped to results.
 
-**Mutate.** Engine mutation builders create SQL with positional parameters in Go and execute it through pgx; updates and deletes without filters are blocked by the builders. Documentation mentions explicit bypass methods (`ForceUpdateAll`, `ForceDeleteAll`) that do not exist in the code.
+**Mutate.** Engine mutation builders create SQL with positional parameters in Go and execute it through pgx; updates and deletes without filters are blocked by the builders.
 
 **Vault and modes.** The mode (stored in `.chameleon/vault`) decides which operations are allowed; changing to a higher privilege needs the configured password; every transition is recorded in the integrity log.
 
-### Known limitations of the current design
-
-These are the facts the redesign must address; details of security findings are tracked privately.
+### Current behavior and limits
 
 - Two languages joined by cgo make building and installing harder ([ADR-0011](../adr/0011-language-runtime-and-distribution.md)).
 - Behaviour is duplicated in Rust and Go for mutations.
-- Generated SQL is not guaranteed to be deterministic.
-- Since v1.4.0 the vault identifies a schema version by its canonical digest (`chm1:sha256:…`, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. Versions registered before v1.4.0 get a digest the first time `migrate --apply` runs, when their snapshot passes its byte hash and still parses.
+- The core tests stable query and migration output for fixed inputs in [determinism.rs](../../chameleon-core/tests/determinism.rs).
+- The vault identifies a schema version by its canonical digest (`chm2:sha256:…` on the v1.5 development branch, [ADR-0005](../adr/0005-canonical-schema-digest.md), `chameleon-core/src/canonical/`), computed in the Rust core and called from Go through the FFI. It still keeps the SHA-256 of each stored snapshot's bytes to detect a changed snapshot. On apply, the vault computes missing and previous-format digests from verified snapshots that still parse and type-check.
+- In the v1.5 development branch, migration order follows canonical foreign keys from both relation directions. The parser and typechecker accept [ordered keys and storage mappings](../cli-reference.md#ordered-keys-and-relations-on-the-v15-development-branch). Validation, source digests and migration generation share the checked canonical model. The generator renders PostgreSQL identifiers through the Rust core. [Guarded constraints](../cli-reference.md#create-only-migrations-on-the-v15-development-branch) apply only to newly created tables. The runtime and playground use the core's physical names and ordered primary columns. Go maps returned columns back to logical fields. The identity map indexes complete length-prefixed tuples by entity. Eager queries bind relation tuples in declaration order, including references to alternate unique keys.
 - The vault is a set of local files; its integrity checks detect accidental or unexpected change, not a privileged user who edits files and hashes.
 - Only PostgreSQL is supported, and introspection covers a subset of objects.
-- Several documents describe capabilities beyond what the code does; they are being corrected.
 
 ## Part 2 — Target architecture (proposed)
 
@@ -121,8 +137,8 @@ flowchart TB
 
 | Area | Today | Target |
 |---|---|---|
-| Schema identity | Canonical digest `chm1` in the vault (since v1.4.0); SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
-| Source languages | `.cham` | `.cham` plus SQL import and introspection into one model |
+| Schema identity | Canonical digest `chm2` on the development branch; SHA-256 of the snapshot bytes for snapshot integrity | Canonical digest |
+| Source languages | `.cham` declarations and a supported PostgreSQL catalog projection | `.cham` plus SQL import and introspection into one model |
 | Backends | PostgreSQL | PostgreSQL and SQLite behind adapters |
 | Control | Local modes, password | Levels of control verified against database roles |
 | History | Vault files | Git-based history with lifecycle states on references (proposed) |

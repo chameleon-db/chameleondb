@@ -1,4 +1,4 @@
-//! Golden test vectors of the canonical schema digest (`chm1`, ADR-0005).
+//! Golden test vectors of the canonical schema digest (`chm2`, ADR-0005).
 //!
 //! Layout and update procedure: `tests/data/canonical/README.md`.
 //! Set `CHAMELEON_UPDATE_GOLDEN=1` to rewrite the expected files; review the
@@ -9,6 +9,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chameleon::canonical::{canonicalize_source, diff_storage, CanonicalError};
+
+#[path = "support/ddl_safety.rs"]
+mod ddl_safety;
 
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/canonical")
@@ -155,8 +158,7 @@ fn rejected_schemas_fail_with_the_declared_error() {
 /// `roundtrip/introspected.cham` is written and checked by the Go integration
 /// test `TestCanonicalRoundTrip`, which runs S against a real database. This
 /// test compares the two canonical storage sections and checks the list of
-/// differences against `roundtrip/differences.txt`. Each line there is
-/// explained in `docs/spikes/e1-12-canonical-digest.md`.
+/// differences against `roundtrip/differences.txt`, now empty.
 #[test]
 fn roundtrip_differences_are_the_documented_ones() {
     let dir = data_dir().join("roundtrip");
@@ -168,13 +170,11 @@ fn roundtrip_differences_are_the_documented_ones() {
         .collect();
     check_golden(&dir.join("differences.txt"), &lines.join("\n"));
 
-    // Table names survive the round trip; nothing appears or disappears.
-    assert!(lines.iter().all(|l| l.contains('.')), "{:?}", lines);
+    assert!(lines.is_empty(), "{:?}", lines);
 }
 
 /// Canonical form that a hand-written table gets through the introspection ->
-/// `.cham` path (`roundtrip/foreign.sql`). Recorded as evidence of what that
-/// path loses; `docs/spikes/e1-12-canonical-digest.md` explains each loss. Not desired behaviour.
+/// `.cham` path (`roundtrip/foreign.sql`). The DSL suggests types for review.
 #[test]
 fn foreign_table_canonical_form_is_recorded() {
     let dir = data_dir().join("roundtrip");
@@ -184,18 +184,18 @@ fn foreign_table_canonical_form_is_recorded() {
         &observed.to_canonical_json(),
     );
 
-    // The composite UNIQUE (code, day) comes back as two single-column keys.
+    // The composite UNIQUE (code, day) retains both columns in order.
     let table = &observed.storage.tables[0];
     assert_eq!(
         table.unique,
-        vec![vec!["code".to_string()], vec!["day".to_string()]]
+        vec![vec!["code".to_string(), "day".to_string()]]
     );
 }
 
 /// Migration path for existing vault hashes, shown on the equivalent group.
 ///
 /// Today the vault stores SHA-256 of the raw file bytes (64 hex digits, no
-/// prefix). Re-hashing a stored snapshot under `chm1` gives a prefixed digest;
+/// prefix). Re-hashing a stored snapshot under `chm2` gives a prefixed digest;
 /// both values can be kept side by side and told apart without a flag. Four
 /// snapshots that differ only in form have four legacy hashes and one digest.
 #[test]
@@ -224,4 +224,109 @@ fn legacy_vault_hashes_can_be_rehashed_and_told_apart() {
     canonical.dedup();
     assert_eq!(legacy.len(), files.len());
     assert_eq!(canonical.len(), 1);
+}
+
+#[test]
+fn previous_vectors_are_recognized_without_changing_their_identity() {
+    use chameleon::canonical::{classify_digest, DigestKind};
+    use sha2::{Digest, Sha256};
+    let legacy = read(&data_dir().join("chm1.txt"));
+    assert_eq!(legacy.lines().count(), 8);
+    for line in legacy.lines() {
+        let (digest, json) = line.split_once(' ').unwrap();
+        let doc: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(doc["format"], "chm1");
+        assert_eq!(classify_digest(digest), DigestKind::OlderCanonical);
+        assert_eq!(
+            digest,
+            format!("chm1:sha256:{:x}", Sha256::digest(json.as_bytes()))
+        );
+    }
+}
+
+#[test]
+fn ddl_covers_canonical_constraints() {
+    use chameleon::migration::generate_migration;
+    let mut inputs = cham_files(&data_dir().join("vectors"));
+    inputs.extend(cham_files(&data_dir().with_file_name("ddl")));
+    inputs.extend(cham_files(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples"),
+    ));
+    for path in inputs {
+        let source = read(&path);
+        let model = canonicalize_source(&source).unwrap();
+        let ddl = generate_migration(&chameleon::parse_schema(&source).unwrap());
+        let ddl = ddl.unwrap_or_else(|err| panic!("{path:?}: {err}"));
+        ddl_safety::assert_create_only(&ddl.sql);
+        assert_eq!(model.storage.tables.len(), ddl.statements.len());
+        for table in model.storage.tables {
+            let prefix = format!("\"{}\" (", table.name);
+            let (entity, sql) = ddl
+                .statements
+                .iter()
+                .find(|(_, sql)| sql.lines().next().unwrap().ends_with(&prefix))
+                .unwrap();
+            assert!(model
+                .logical
+                .entities
+                .iter()
+                .any(|e| e.name == *entity && e.table == table.name));
+            assert!(sql.starts_with("CREATE TABLE "));
+            assert_eq!(sql.matches("CREATE TABLE ").count(), 1);
+            let column = |name: &str| {
+                sql.lines()
+                    .find(|line| line.trim_start().starts_with(&format!("\"{name}\" ")))
+                    .unwrap()
+            };
+            let list = |key: &[String]| {
+                key.iter()
+                    .map(|s| format!("\"{s}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            match table.primary_key.as_slice() {
+                [] => assert!(!sql.contains("PRIMARY KEY")),
+                [name] => assert!(column(name).contains("PRIMARY KEY")),
+                key => assert!(sql.contains(&format!("PRIMARY KEY ({})", list(key)))),
+            }
+            for key in &table.unique {
+                match key.as_slice() {
+                    [name] => assert!(column(name).contains("UNIQUE")),
+                    key => assert!(sql.contains(&format!("UNIQUE ({})", list(key)))),
+                }
+            }
+            let alters = ddl
+                .sql
+                .lines()
+                .filter(|line| {
+                    line.trim_start()
+                        .starts_with(&format!("ALTER TABLE \"{}\" ADD CONSTRAINT ", table.name))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let full = format!("{sql}\n{alters}");
+            assert_eq!(
+                full.matches("FOREIGN KEY (").count(),
+                table.foreign_keys.len()
+            );
+            for fk in table.foreign_keys {
+                assert!(full.contains(&format!(
+                    "FOREIGN KEY ({}) REFERENCES \"{}\"({})",
+                    list(&fk.columns),
+                    fk.referenced_table,
+                    list(&fk.referenced_columns)
+                )));
+            }
+        }
+    }
+}
+
+#[test]
+fn migration_sql_vectors() {
+    for path in cham_files(&data_dir().with_file_name("ddl")) {
+        let schema = chameleon::parse_schema(&read(&path)).unwrap();
+        let ddl = chameleon::generate_migration(&schema).unwrap();
+        ddl_safety::assert_create_only(&ddl.sql);
+        check_golden(&path.with_extension("sql"), &ddl.sql);
+    }
 }

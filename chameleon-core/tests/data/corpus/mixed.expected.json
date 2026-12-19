@@ -1,0 +1,30 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "createdAt",
+            "nullable": false,
+            "type": "instant"
+          },
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "uuid"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "Order",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}

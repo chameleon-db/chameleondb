@@ -117,7 +117,7 @@ func TestProcessPlaygroundSQL_MutationInsert(t *testing.T) {
 		t.Fatalf("expected successful response, got error: %+v", response.Error)
 	}
 
-	if !strings.Contains(response.MainQuery, "INSERT INTO users") {
+	if !strings.Contains(response.MainQuery, `INSERT INTO "users"`) {
 		t.Fatalf("expected INSERT SQL, got %q", response.MainQuery)
 	}
 }
@@ -153,10 +153,10 @@ func TestProcessPlaygroundSQL_MutationUpdate(t *testing.T) {
 		t.Fatalf("expected successful response, got error: %+v", response.Error)
 	}
 
-	if !strings.Contains(response.MainQuery, "UPDATE users SET") {
+	if !strings.Contains(response.MainQuery, `UPDATE "users" SET`) {
 		t.Fatalf("expected UPDATE SQL, got %q", response.MainQuery)
 	}
-	if !strings.Contains(response.MainQuery, "WHERE email = $2") {
+	if !strings.Contains(response.MainQuery, `WHERE "email" = $2`) {
 		t.Fatalf("expected WHERE clause, got %q", response.MainQuery)
 	}
 	if strings.Contains(response.MainQuery, "ana@mail.com") {
@@ -194,7 +194,7 @@ func TestProcessPlaygroundSQL_MutationDelete(t *testing.T) {
 		t.Fatalf("expected successful response, got error: %+v", response.Error)
 	}
 
-	if !strings.Contains(response.MainQuery, "DELETE FROM users") {
+	if !strings.Contains(response.MainQuery, `DELETE FROM "users"`) {
 		t.Fatalf("expected DELETE SQL, got %q", response.MainQuery)
 	}
 }
@@ -360,5 +360,61 @@ func TestProcessPlaygroundSQL_QueryValuesAreNotInSQLText(t *testing.T) {
 	if len(response.EagerQueries) != 1 || len(response.EagerQueries[0].Params) != 1 ||
 		response.EagerQueries[0].Params[0].Kind != engine.ParamParentIDs {
 		t.Errorf("unexpected eager queries: %#v", response.EagerQueries)
+	}
+}
+
+func TestPlaygroundRuntimeNaming(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"naming exact; entity Product { id: int primary, }", `"product"`},
+		{`@table("Inventory") entity Product { id: int primary, }`, `"Inventory"`},
+		{`entity Product { id: int primary @column("ID"), }`, `"ID"`},
+	} {
+		for _, req := range []playgroundSQLRequest{
+			{Schema: tc.source, Query: &engine.QueryJSON{Entity: "Product"}},
+			{Schema: tc.source, Mutation: &playgroundSQLMutation{Type: "insert", Entity: "Product", Set: map[string]interface{}{"id": 1}}},
+		} {
+			input, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := processPlaygroundSQL(input)
+			if !r.OK || r.Error != nil || !strings.Contains(r.MainQuery, tc.want) {
+				t.Fatalf("%s: unexpected response %+v, error %+v", tc.want, r, r.Error)
+			}
+		}
+	}
+}
+
+func TestPlaygroundCompositeKey(t *testing.T) {
+	for _, op := range []string{"query", "update", "delete"} {
+		for _, complete := range []bool{true, false} {
+			key := engine.Key{"a": 2}
+			if complete {
+				key["b"] = "label"
+			}
+			req := playgroundSQLRequest{Schema: `@table("Contact List") entity Entry { a:int, b:string @column("Code"), value:string @column("Display"), primary (a,b); }`}
+			if op == "query" {
+				req.Query = &engine.QueryJSON{Entity: "Entry", Key: key}
+			} else {
+				req.Mutation = &playgroundSQLMutation{Type: op, Entity: "Entry", Key: key}
+				if op == "update" {
+					req.Mutation.Set = map[string]any{"value": "new"}
+				}
+			}
+			raw, err := json.Marshal(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := processPlaygroundSQL(raw)
+			if !complete {
+				if got.OK || got.Error == nil || !strings.Contains(got.Error.Message, "a, b") {
+					t.Fatalf("%s: partial key accepted: %+v", op, got)
+				}
+				continue
+			}
+			if !got.OK || !strings.Contains(got.MainQuery, `"Contact List"`) || !strings.Contains(got.MainQuery, `"Code" = $`) || strings.Contains(got.MainQuery, "label") || len(got.MainParams) < 2 {
+				t.Fatalf("%s: %+v (%v)", op, got, got.Error)
+			}
+		}
 	}
 }

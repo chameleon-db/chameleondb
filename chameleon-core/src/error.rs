@@ -104,8 +104,40 @@ const CONTEXTUAL_KEYWORDS: &[&str] = &[
 /// type may follow (after ":" or "["), "[" is expected as well, and the
 /// keywords are kept because there they are types.
 fn without_redundant_keywords(expected: Vec<String>) -> Vec<String> {
+    let mut expected = expected;
+    if expected.iter().any(|e| e == IDENT_TERMINAL) {
+        expected.retain(|e| {
+            !matches!(
+                e.trim_matches('"'),
+                "naming"
+                    | "keyless"
+                    | "plural"
+                    | "exact"
+                    | "references"
+                    | "on"
+                    | "delete"
+                    | "update"
+                    | "cascade"
+                    | "restrict"
+                    | "set"
+                    | "null"
+                    | "no"
+                    | "action"
+            )
+        });
+    }
     let name_position =
         expected.iter().any(|e| e == IDENT_TERMINAL) && !expected.iter().any(|e| e == "\"[\"");
+    for token in &mut expected {
+        if token == IDENT_TERMINAL {
+            *token = "identifier".into();
+        } else if token.starts_with("r#") && token.contains(r#"\""#) {
+            *token = "quoted string".into();
+        }
+    }
+    if name_position {
+        expected.sort_by_key(|e| e != "\"}\"");
+    }
     if !name_position {
         return expected;
     }
@@ -149,15 +181,12 @@ impl From<lalrpop_util::ParseError<usize, lalrpop_util::lexer::Token<'_>, Gramma
                         expected.join(", ")
                     )
                 };
-                ChameleonError::ParseError(
-                    ParseErrorDetail::new(message, 1, location + 1)
-                        .with_suggestion("Check if you're missing a closing brace }".to_string()),
-                )
+                ChameleonError::ParseError(ParseErrorDetail::new(message, 1, location + 1))
             }
             ParseError::UnrecognizedToken { token, expected } => {
                 let expected = without_redundant_keywords(expected);
                 let (start, tok, _end) = token;
-                let token_str = format!("{:?}", tok);
+                let token_str = format!("{:?}", tok.1);
 
                 let message = if expected.is_empty() {
                     format!("Unexpected token: {}", token_str)

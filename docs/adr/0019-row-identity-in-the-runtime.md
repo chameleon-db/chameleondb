@@ -23,7 +23,7 @@ Option **C**.
 3. **Public API.** For a single-column key the call sites keep their shape (`Get(ctx, "Quiz", id)`). For a composite key the same calls take a key map (`Get(ctx, "PostTag", Key{"post_id": p, "tag_id": t})`); passing a scalar to a composite entity is an error that names the columns.
 4. **Mutations** (update and delete) use the full key in `WHERE`; a partial key is rejected before any SQL runs.
 5. **Include and relation joins** use the relation's column list ([ADR-0018](0018-relations-and-referential-constraints.md)): one equality per column pair, combined with `AND`. Includes batch by tuple, with `(a, b) IN (...)` or an equivalent that keeps one parameter per value.
-6. **Entities without a primary key** are readable but not updatable or deletable by identity; the error says so. (Tables from real databases may have none.)
+6. **Entities without a primary key** are readable but not updatable or deletable by identity; the error says so. (Tables from real databases may have none.) The explicit entity declaration `keyless;` opts into this behavior. Validation rejects both a primary key together with `keyless;` and the absence of both declarations.
 7. **The identity map** keys on `(entity, key string)`.
 
 ## Consequences

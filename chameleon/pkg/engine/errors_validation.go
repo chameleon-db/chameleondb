@@ -139,10 +139,10 @@ func (e *UniqueConstraintError) Error() string {
 	return fmt.Sprintf(
 		"UniqueConstraintError: Field '%s' must be unique\n"+
 			"  Value: %v\n"+
-			"  Conflict: %s(id=%v) already has this value\n"+
+			"  Conflict: %s(key=%v) already has this value\n"+
 			"  Suggestion: %s",
 		e.Field, e.Value,
-		e.Table, e.ConflictingRow["id"],
+		e.Table, e.ConflictingRow[legacyPrimaryKey()],
 		e.Suggestion,
 	)
 }
@@ -175,7 +175,7 @@ type ForeignKeyError struct {
 	Field            string      // "authorId"
 	Value            interface{} // "uuid-999"
 	ReferencedTable  string      // "User"
-	ReferencedField  string      // "id"
+	ReferencedField  string      // empty if the database did not identify the referenced column
 	ReferencedEntity string      // "User" (entity name)
 	Suggestion       string
 }
@@ -184,11 +184,11 @@ func (e *ForeignKeyError) Error() string {
 	return fmt.Sprintf(
 		"ForeignKeyError: Invalid reference\n"+
 			"  Field: %s\n"+
-			"  Referenced: %s(%s=%v)\n"+
+			"  Referenced: %s (key %v)\n"+
 			"  The referenced %s does not exist\n"+
 			"  Suggestion: %s",
 		e.Field,
-		e.ReferencedTable, e.ReferencedField, e.Value,
+		e.ReferencedTable, e.Value,
 		e.ReferencedEntity,
 		e.Suggestion,
 	)
@@ -216,7 +216,7 @@ func (e *ForeignKeyConstraintError) Error() string {
 
 	return fmt.Sprintf(
 		"ForeignKeyConstraintError: Cannot delete/update - dependents exist\n"+
-			"  Entity: %s(id=%v)\n"+
+			"  Entity: %s(key=%v)\n"+
 			"  %s\n"+
 			"  Suggestion: %s",
 		e.Entity, e.ID,
@@ -275,8 +275,8 @@ type NotFoundError struct {
 
 func (e *NotFoundError) Error() string {
 	return fmt.Sprintf(
-		"NotFoundError: %s with id %v not found\n"+
-			"  The record you're trying to update/delete doesn't exist",
+		"NotFoundError: %s with key %v not found\n"+
+			"  No row matches the supplied key",
 		e.Entity, e.ID,
 	)
 }
@@ -296,7 +296,7 @@ type ConflictError struct {
 func (e *ConflictError) Error() string {
 	return fmt.Sprintf(
 		"ConflictError: Concurrent modification detected\n"+
-			"  Entity: %s(id=%v)\n"+
+			"  Entity: %s(key=%v)\n"+
 			"  Expected version: %d\n"+
 			"  Actual version: %d\n"+
 			"  Suggestion: %s",

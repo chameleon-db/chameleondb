@@ -1,0 +1,61 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          },
+          {
+            "default": {
+              "kind": "number",
+              "value": "1"
+            },
+            "name": "role_id",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "role_id"
+            ],
+            "on_delete": "set default",
+            "on_update": null,
+            "referenced_columns": [
+              "id"
+            ],
+            "referenced_table": "roles"
+          }
+        ],
+        "name": "accounts",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "roles",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      }
+    ]
+  },
+  "unsupported": []
+}

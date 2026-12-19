@@ -2,7 +2,7 @@
 # Local sanity check: runs what pull-request CI runs, so you can find out
 # before you push. Every step runs; the summary at the end lists what failed.
 #
-#   make sanity        offline, no Docker: clippy, rustfmt, Rust tests, gofmt, go vet, Go unit tests
+#   make sanity        offline, no Docker: runtime identity, clippy, rustfmt, Rust tests, gofmt, go vet, Go unit tests
 #   make sanity-full   the same plus Go integration tests (Docker + PostgreSQL 16)
 #                      and the dependency audits (cargo audit, govulncheck)
 #
@@ -47,6 +47,7 @@ for tool in cargo go; do
     need "$tool" || { echo "missing required tool: $tool (see DEVELOPERS.md, Prerequisites)"; exit 2; }
 done
 
+run_step "Runtime identity"       .              make check-runtime-identity
 run_step "Rust clippy"            chameleon-core cargo clippy --all-targets
 run_step "Rust format"            chameleon-core cargo fmt --check
 run_step "Rust tests"             chameleon-core cargo test

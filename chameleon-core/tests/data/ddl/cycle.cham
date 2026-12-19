@@ -1,0 +1,3 @@
+naming exact;
+entity Alpha { id: int primary, beta_id: int nullable, beta: Beta, }
+entity Beta { id: int primary, alpha_id: int, alpha: Alpha on delete cascade, }

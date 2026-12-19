@@ -59,7 +59,7 @@ jobs:
       - name: Build Rust core
         working-directory: chameleon-core
         run: |
-          cargo build --release
+          cargo build --locked --release
           mkdir -p ../chameleon/lib
           cp target/release/libchameleon.so ../chameleon/lib/
 
@@ -160,7 +160,7 @@ jobs:
       - name: Build Rust core
         working-directory: chameleon-core
         run: |
-          cargo build --release
+          cargo build --locked --release
           mkdir -p ../chameleon/lib
           cp target/release/libchameleon.dylib ../chameleon/lib/
 
@@ -260,7 +260,7 @@ jobs:
       - name: Build Rust core
         working-directory: chameleon-core
         run: |
-          cargo build --release
+          cargo build --locked --release
           mkdir -p ../chameleon/lib
           copy target\release\chameleon.dll ..\chameleon\lib\
 

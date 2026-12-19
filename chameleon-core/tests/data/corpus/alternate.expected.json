@@ -1,0 +1,68 @@
+{
+  "format": "chm2",
+  "storage": {
+    "tables": [
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "country_code",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [
+          {
+            "columns": [
+              "country_code"
+            ],
+            "on_delete": "restrict",
+            "on_update": "cascade",
+            "referenced_columns": [
+              "code"
+            ],
+            "referenced_table": "country"
+          }
+        ],
+        "name": "city",
+        "primary_key": [
+          "id"
+        ],
+        "unique": []
+      },
+      {
+        "columns": [
+          {
+            "default": null,
+            "name": "code",
+            "nullable": false,
+            "type": "string"
+          },
+          {
+            "default": null,
+            "name": "id",
+            "nullable": false,
+            "type": "int64"
+          }
+        ],
+        "foreign_keys": [],
+        "name": "country",
+        "primary_key": [
+          "id"
+        ],
+        "unique": [
+          [
+            "code"
+          ]
+        ]
+      }
+    ]
+  },
+  "unsupported": []
+}

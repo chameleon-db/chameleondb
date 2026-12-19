@@ -7,11 +7,29 @@ import (
 
 // Schema represents the complete database schema
 type Schema struct {
-	Entities []*Entity `json:"entities"`
+	runtimeErr error
+	runtime    map[string]*RuntimeEntity
+	Naming     string    `json:"naming,omitempty"`
+	Entities   []*Entity `json:"entities"`
 }
 
-// Entity represents a database entity (table)
+// CheckRuntimeNaming ensures the loaded schema resolves to usable runtime metadata.
+func (s *Schema) CheckRuntimeNaming() error {
+	_, err := s.runtimeEntities()
+	return err
+}
+
+// StorageDeclaration carries the core's declarations across the JSON boundary.
+type StorageDeclaration struct {
+	Keyless bool              `json:"keyless,omitempty"`
+	Table   *string           `json:"table,omitempty"`
+	Columns map[string]string `json:"columns,omitempty"`
+	Primary []string          `json:"primary,omitempty"`
+	Unique  [][]string        `json:"unique,omitempty"`
+}
+
 type Entity struct {
+	Storage   *StorageDeclaration  `json:"storage,omitempty"`
 	Name      string               `json:"name"`
 	Fields    map[string]*Field    `json:"fields"`
 	Relations map[string]*Relation `json:"relations"`
@@ -91,13 +109,21 @@ func (ft FieldType) String() string {
 	return fmt.Sprintf("%s(%v)", ft.Kind, ft.Param)
 }
 
-// Relation represents a relationship between entities
+// RelationOptions preserves ordered keys and actions from the Rust parser.
+type RelationOptions struct {
+	Composite  []string `json:"composite,omitempty"`
+	References []string `json:"references,omitempty"`
+	OnDelete   string   `json:"on_delete,omitempty"`
+	OnUpdate   string   `json:"on_update,omitempty"`
+}
+
 type Relation struct {
-	Name         string       `json:"name"`
-	Kind         RelationKind `json:"kind"`
-	TargetEntity string       `json:"target_entity"`
-	ForeignKey   *string      `json:"foreign_key,omitempty"`
-	Through      *string      `json:"through,omitempty"`
+	Options      *RelationOptions `json:"options,omitempty"`
+	Name         string           `json:"name"`
+	Kind         RelationKind     `json:"kind"`
+	TargetEntity string           `json:"target_entity"`
+	ForeignKey   *string          `json:"foreign_key,omitempty"`
+	Through      *string          `json:"through,omitempty"`
 }
 
 // RelationKind represents the type of relationship

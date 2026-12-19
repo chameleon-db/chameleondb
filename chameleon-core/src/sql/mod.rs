@@ -57,6 +57,7 @@ mod tests {
             kind: RelationKind::HasMany,
             target_entity: "Order".to_string(),
             foreign_key: Some("user_id".to_string()),
+            options: Default::default(),
             through: None,
         });
         schema.add_entity(user);
@@ -104,6 +105,7 @@ mod tests {
             kind: RelationKind::BelongsTo,
             target_entity: "User".to_string(),
             foreign_key: None,
+            options: Default::default(),
             through: None,
         });
         order.add_relation(Relation {
@@ -111,6 +113,7 @@ mod tests {
             kind: RelationKind::HasMany,
             target_entity: "OrderItem".to_string(),
             foreign_key: Some("order_id".to_string()),
+            options: Default::default(),
             through: None,
         });
         schema.add_entity(order);
@@ -158,6 +161,7 @@ mod tests {
             kind: RelationKind::BelongsTo,
             target_entity: "Order".to_string(),
             foreign_key: None,
+            options: Default::default(),
             through: None,
         });
         schema.add_entity(item);
@@ -1085,5 +1089,86 @@ mod tests {
         let json = serde_json::to_string(&result).unwrap();
         let restored: GeneratedSQL = serde_json::from_str(&json).unwrap();
         assert_eq!(result, restored);
+    }
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+    use crate::{parse_schema, query::*};
+
+    #[test]
+    fn mapped_select_join_order_and_include_share_physical_names() {
+        let schema = parse_schema(include_str!("../../tests/data/ddl/ordered.cham")).unwrap();
+        let query = Query::new("Item")
+            .select(vec!["code"])
+            .filter(FilterExpr::condition(
+                "parent.number",
+                ComparisonOp::Eq,
+                FilterValue::Int(7),
+            ))
+            .filter(FilterExpr::condition(
+                "code",
+                ComparisonOp::Eq,
+                FilterValue::Int(8),
+            ))
+            .order_by("code", SortDirection::Desc)
+            .include("parent");
+        let result = generate_sql(&query, &schema).unwrap();
+        assert_eq!(
+            result.main_query,
+            r#"SELECT DISTINCT "item"."Código"
+FROM "item"
+INNER JOIN "Order" ON "Order"."Number" = "item"."Código" AND "Order"."tenant" = "item"."tenant"
+WHERE "Order"."Number" = $1 AND "item"."Código" = $2
+ORDER BY "item"."Código" DESC"#
+        );
+        assert_eq!(result.main_params, [SqlParam::Int(7), SqlParam::Int(8)]);
+        assert_eq!(
+            result.eager_queries[0].1,
+            r#"SELECT "Number", "tenant"
+FROM "Order"
+WHERE ("Number", "tenant") IN (SELECT "Código", "tenant" FROM "item" WHERE "id" = ANY($1))"#
+        );
+    }
+
+    #[test]
+    fn self_join_has_a_distinct_qualifier() {
+        let schema = parse_schema(
+            r#"naming exact; entity Node {
+            id: int primary @column("ID"), parent_id: int nullable @column("Parent"),
+            parent: Node via parent_id,
+        }"#,
+        )
+        .unwrap();
+        let query = Query::new("Node")
+            .include("parent")
+            .filter(FilterExpr::condition(
+                "parent.id",
+                ComparisonOp::Eq,
+                FilterValue::Int(7),
+            ));
+        let result = generate_sql(&query, &schema).unwrap();
+        assert!(result
+            .main_query
+            .contains(r#"JOIN "node" AS "chm_join_0" ON "chm_join_0"."ID" = "node"."Parent""#));
+        assert!(result
+            .main_query
+            .contains(r#"WHERE "chm_join_0"."ID" = $1"#));
+        assert!(result.eager_queries[0]
+            .1
+            .contains(r#"WHERE "ID" IN (SELECT "Parent" FROM "node" WHERE "ID" = ANY($1))"#));
+    }
+
+    #[test]
+    fn composite_parent_batching_uses_relation_order() {
+        let schema=parse_schema("entity Parent {a:int,b:int,primary (a,b); items:[Item] via (x,y),} entity Item {id:int primary,x:int,y:int,}").unwrap();
+        let plan = generate_sql(&Query::new("Parent").include("items"), &schema).unwrap();
+        assert_eq!(plan.eager_batches[0].fields, ["a", "b"]);
+        assert_eq!(plan.eager_batches[0].target, "Item");
+        assert!(plan.eager_queries[0]
+            .1
+            .ends_with(r#"WHERE ("x", "y") IN (($1, $2))"#));
+        assert_eq!(plan.eager_params[0].len(), 2);
     }
 }

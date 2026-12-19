@@ -54,7 +54,7 @@ pub(crate) fn unescape_string_literal(
 }
 
 /// Convert byte offset to (line, column) in source text
-fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
+pub(crate) fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
 
@@ -75,7 +75,7 @@ fn offset_to_position(source: &str, offset: usize) -> (usize, usize) {
 }
 
 /// Extract a snippet of source code around a position
-fn extract_snippet(source: &str, line: usize, column: usize) -> String {
+pub(crate) fn extract_snippet(source: &str, line: usize, column: usize) -> String {
     let lines: Vec<&str> = source.lines().collect();
 
     if line == 0 || line > lines.len() {
@@ -146,20 +146,8 @@ fn enhance_parse_error(err: ChameleonError, source: &str) -> ChameleonError {
 fn add_suggestions(mut detail: ParseErrorDetail) -> ParseErrorDetail {
     // Check for common typos in keywords
     if let Some(token) = &detail.token {
-        let token_clean = token
-            .replace("Token(", "")
-            .replace(")", "")
-            .replace("\"", "");
-        let token_lower = token_clean.to_lowercase();
-
-        // Typos in 'entity'
-        // The token prints as `Token(<id>, "<text>")`; compare the text.
-        let token_text = token_lower
-            .rsplit(", ")
-            .next()
-            .unwrap_or(&token_lower)
-            .trim();
-        if token_text == "entity" {
+        let token_lower = token.trim_matches('"').to_ascii_lowercase();
+        if token_lower == "entity" {
             // The keyword itself, spelled right: no typo to suggest.
         } else if token_lower.contains("entiy")
             || token_lower.contains("enity")
@@ -185,28 +173,26 @@ fn add_suggestions(mut detail: ParseErrorDetail) -> ParseErrorDetail {
         }
     }
 
-    // Check for common syntax mistakes based on message
-    if detail.message.contains("expected one of") && detail.message.contains("\":\"") {
-        if detail.suggestion.is_none() {
-            detail.suggestion =
-                Some("Fields must have a type after the colon.\nExample: name: string".to_string());
+    // Only suggest tokens the parser expected, never the offending token.
+    if detail.suggestion.is_none() {
+        let expected = detail
+            .message
+            .rsplit_once("expected one of: ")
+            .map(|(_, list)| list);
+        detail.suggestion = match expected {
+            Some("identifier") => Some("Provide a name here, for example User or user_id."),
+            Some(r#"":""#) => {
+                Some("Separate a field and its type with a colon.\nExample: name: string")
+            }
+            Some(r#""{""#) => {
+                Some("Entity definitions must have an opening brace.\nExample: entity User {")
+            }
+            Some(r#""}""#) => {
+                Some("Missing closing brace. Check that all entities are properly closed.")
+            }
+            _ => None,
         }
-    } else if detail.message.contains("expected one of") && detail.message.contains("\"{\"") {
-        if detail.suggestion.is_none() {
-            detail.suggestion = Some(
-                "Entity definitions must have an opening brace.\nExample: entity User {"
-                    .to_string(),
-            );
-        }
-    } else if detail.message.contains("expected one of") && detail.message.contains("\"}\"") {
-        if detail.suggestion.is_none() {
-            detail.suggestion = Some(
-                "Missing closing brace. Check that all entities are properly closed.".to_string(),
-            );
-        }
-    } else if detail.message.contains("Unexpected end of file") && detail.suggestion.is_none() {
-        detail.suggestion =
-            Some("The file ended unexpectedly. You may be missing a closing brace }".to_string());
+        .map(str::to_owned);
     }
 
     detail
@@ -761,6 +747,89 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod relational_syntax {
+    use super::*;
+    use crate::ast::{Action, Naming};
+
+    #[test]
+    fn declarations_survive_wire_round_trip() {
+        let source = r#"naming exact;
+            @table("Order") entity Line {
+                tenant: uuid, code: string @column("Código"),
+                primary (tenant, code);
+                unique (code, tenant);
+                owner: Account via (tenant, code) references (id, alias)
+                    on update cascade on delete set default,
+            }"#;
+        let parsed = parse_schema(source).unwrap();
+        let wire = serde_json::to_string(&parsed).unwrap();
+        assert!(!wire.contains("offsets"));
+        let schema: Schema = serde_json::from_str(&wire).unwrap();
+        assert_eq!(schema.naming, Naming::Exact);
+        let line = &schema.entities[0];
+        assert_eq!(line.storage.table.as_deref(), Some("Order"));
+        assert_eq!(line.storage.columns["code"], "Código");
+        assert_eq!(line.storage.primary, ["tenant", "code"]);
+        assert_eq!(line.storage.unique[0], ["code", "tenant"]);
+        let options = &line.relations["owner"].options;
+        assert_eq!(options.composite, ["tenant", "code"]);
+        assert_eq!(options.references, ["id", "alias"]);
+        assert_eq!(options.on_update, Some(Action::Cascade));
+        assert_eq!(options.on_delete, Some(Action::SetDefault));
+    }
+
+    #[test]
+    fn new_keywords_are_still_identifiers() {
+        for name in
+            "keyless naming plural exact references on delete update cascade restrict set null no action"
+                .split_whitespace()
+        {
+            let src = format!("entity {name} {{ id: uuid primary, {name}: string, }}");
+            assert!(parse_schema(&src).is_ok(), "{src}");
+        }
+    }
+
+    #[test]
+    fn syntax_errors_locate_the_expected_construct() {
+        for (source, expected) in [
+            ("naming invalid;", "exact"),
+            ("naming plural entity A {}", ";"),
+            ("@table entity A {}", "("),
+            ("@table(bad) entity A {}", "quoted string"),
+            ("entity A { id: int @column(bad), }", "quoted string"),
+            ("entity A { x: int @column, }", "("),
+            ("entity A { primary (a); }", "two fields"),
+            ("entity A { unique (a,b) }", ";"),
+            ("entity A { r: B via (), }", "identifier"),
+            ("entity A { r: B references id, }", "("),
+            ("entity A { r: B on insert cascade, }", "delete"),
+            ("entity A { r: B on delete bad, }", "cascade"),
+            ("entity A { r: B on update set foo, }", "null"),
+            (
+                "entity A { r: B on delete cascade on delete restrict, }",
+                "one action",
+            ),
+            ("entity A { primary (a,b); primary (b,a); }", "Duplicate"),
+            (
+                r#"entity A { x: int @column("x") @column("y"), }"#,
+                "one @column",
+            ),
+        ] {
+            let Err(ChameleonError::ParseError(detail)) = parse_schema(&format!("\n{source}"))
+            else {
+                panic!("expected syntax error in {source}")
+            };
+            assert_eq!(detail.line, 2, "{source}");
+            assert!(
+                detail.column > 0 && detail.message.contains(expected),
+                "{source}: {}",
+                detail.message
+            );
         }
     }
 }

@@ -51,6 +51,7 @@ type OrderByClause struct {
 
 // QueryJSON is the serialization format matching Rust's Query
 type QueryJSON struct {
+	Key          any             `json:"key,omitempty"`
 	Entity       string          `json:"entity"`
 	Filters      []FilterExpr    `json:"filters"`
 	Includes     []IncludePath   `json:"includes"`
@@ -65,11 +66,19 @@ type QueryJSON struct {
 // The SQL text only contains placeholders ($1, $2, ...). Values are carried
 // separately in MainParams and, for each eager query, in the matching entry
 // of EagerParams.
+type EagerBatch struct {
+	Target string   `json:"target"`
+	Fields []string `json:"fields"`
+	Prefix string   `json:"prefix"`
+}
+
 type GeneratedSQL struct {
-	MainQuery    string       `json:"main_query"`
-	EagerQueries [][]string   `json:"eager_queries"`
-	MainParams   []SQLParam   `json:"main_params,omitempty"`
-	EagerParams  [][]SQLParam `json:"eager_params,omitempty"`
+	ExecutionQuery string       `json:"execution_query,omitempty"`
+	EagerBatches   []EagerBatch `json:"eager_batches,omitempty"`
+	MainQuery      string       `json:"main_query"`
+	EagerQueries   [][]string   `json:"eager_queries"`
+	MainParams     []SQLParam   `json:"main_params,omitempty"`
+	EagerParams    [][]SQLParam `json:"eager_params,omitempty"`
 }
 
 type EagerQuery struct {
@@ -197,6 +206,7 @@ func (p SQLParam) String() string {
 
 // QueryBuilder provides a chainable API for building queries
 type QueryBuilder struct {
+	keyErr     error
 	engine     *Engine
 	query      QueryJSON
 	entityName string
@@ -217,6 +227,37 @@ func (e *Engine) Query(entity string) *QueryBuilder {
 			SelectFields: []string{},
 		},
 	}
+}
+
+// ResolveKey converts a JSON key into the same predicates as FilterKey.
+func (q *QueryJSON) ResolveKey(s *Schema) error {
+	if q.Key == nil {
+		return nil
+	}
+	builder := QueryBuilder{query: *q, engine: &Engine{schema: s}}
+	builder.FilterKey(q.Key)
+	if builder.keyErr != nil {
+		return builder.keyErr
+	}
+	q.Filters = builder.query.Filters
+	q.Key = nil
+	return nil
+}
+
+// FilterKey adds one equality per primary field in declaration order.
+func (qb *QueryBuilder) FilterKey(value any) *QueryBuilder {
+	if qb.keyErr != nil {
+		return qb
+	}
+	tuple, err := qb.engine.schema.KeyTuple(qb.query.Entity, value)
+	if err != nil {
+		qb.keyErr = err
+		return qb
+	}
+	for i, name := range tuple.Fields {
+		qb.Filter(name, "eq", tuple.Values[i])
+	}
+	return qb
 }
 
 // Filter adds a filter condition
@@ -273,10 +314,16 @@ func (qb *QueryBuilder) Offset(n uint64) *QueryBuilder {
 
 // ToSQL generates SQL without executing.
 func (qb *QueryBuilder) ToSQL() (*GeneratedSQL, error) {
+	if qb.keyErr != nil {
+		return nil, qb.keyErr
+	}
 	if qb.engine.schema == nil {
 		return nil, fmt.Errorf("no schema loaded")
 	}
 
+	if err := qb.engine.schema.CheckRuntimeNaming(); err != nil {
+		return nil, err
+	}
 	queryJSON, err := json.Marshal(qb.query)
 	if err != nil {
 		return nil, fmt.Errorf("failed to serialize query: %w", err)
@@ -302,7 +349,13 @@ func (qb *QueryBuilder) ToSQL() (*GeneratedSQL, error) {
 
 // Execute generates SQL and runs it against the database
 func (qb *QueryBuilder) Execute(ctx context.Context) (*QueryResult, error) {
+	if qb.keyErr != nil {
+		return nil, qb.keyErr
+	}
 	if qb.engine.executor == nil {
+		if err := qb.engine.schema.CheckRuntimeNaming(); err != nil {
+			return nil, err
+		}
 		return nil, fmt.Errorf("executor not initialized - call engine.Connect() first")
 	}
 
@@ -314,8 +367,8 @@ func (qb *QueryBuilder) Execute(ctx context.Context) (*QueryResult, error) {
 	}
 
 	debugCtx := qb.getDebugContext()
-	debugCtx.LogSQL(generated.MainQuery)
-	debugCtx.LogParamsForSQL(generated.MainQuery, generated.MainParams)
+	debugCtx.LogSQL(generated.executionSQL())
+	debugCtx.LogParamsForSQL(generated.executionSQL(), generated.MainParams)
 
 	result, err := qb.engine.executor.Execute(ctx, qb, generated)
 	if err != nil {
@@ -333,8 +386,8 @@ func (qb *QueryBuilder) Execute(ctx context.Context) (*QueryResult, error) {
 //
 // Examples:
 //
-//	db.Query("User").Select("id", "name").Execute(ctx)
-//	db.Query("User").Select("id", "email", "created_at").Execute(ctx)
+//	db.Query("User").Select("code", "name").Execute(ctx)
+//	db.Query("User").Select("code", "email", "created_at").Execute(ctx)
 func (qb *QueryBuilder) Select(fields ...string) *QueryBuilder {
 	qb.query.SelectFields = fields
 	return qb
@@ -413,6 +466,8 @@ func goOpToRust(op string) string {
 
 func goValueToFilter(value interface{}) FilterValue {
 	switch v := value.(type) {
+	case [16]byte:
+		return FilterValue{"String": uuidToString(v)}
 	case string:
 		return FilterValue{"String": v}
 	case int:

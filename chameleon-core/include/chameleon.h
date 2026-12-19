@@ -132,6 +132,38 @@ const char *generate_mutation_sql(const char *mutation_json,
                                   const char *schema_json);
 
 /**
+ * Resolve physical names and ordered key columns for a parsed schema.
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_runtime_schema(const char *input, char **error_out);
+
+/**
+ * Render one physical identifier, preserving case (ADR-0017).
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_quote_ident(const char *input, char **error_out);
+
+/**
+ * Resolve the exact naming policy without applying pluralization.
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_exact_table(const char *input, char **error_out);
+
+/**
+ * Compare a DSL declaration with a catalog projection, ignoring logical names.
+ *
+ * # Safety
+ * Same contract as chameleon_entity_to_table.
+ */
+char *chameleon_diff_observed(const char *input, char **error_out);
+
+/**
  * Table name of an entity, under the one naming rule (`sql::naming`,
  * E1-17): `OrderItem` -> `order_items`, `Person` -> `people`.
  *
@@ -158,7 +190,7 @@ char *chameleon_entity_to_table(const char *entity_name, char **error_out);
 char *chameleon_table_to_entity(const char *table_name, char **error_out);
 
 /**
- * Canonical digest of a schema, `chm1:sha256:<64 hex>` (ADR-0005): the
+ * Canonical digest of a schema, `chm2:sha256:<64 hex>` (ADR-0005): the
  * identity of what the schema means, independent of formatting, comments
  * and declaration order. `source` is `.cham` text; it is parsed, type-checked
  * and canonicalized.

@@ -155,6 +155,10 @@ func (v *Validator) ValidateUpdateInput(
 		}
 	}
 
+	meta, err := v.schema.RuntimeEntity(entity)
+	if err != nil {
+		return err
+	}
 	for fieldName, value := range updates {
 		field, ok := ent.Fields[fieldName]
 		if !ok {
@@ -165,7 +169,7 @@ func (v *Validator) ValidateUpdateInput(
 			}
 		}
 
-		if field.PrimaryKey {
+		if meta.IsPrimary(fieldName) {
 			return &ConstraintError{
 				Type:       "primary_key",
 				Field:      fieldName,

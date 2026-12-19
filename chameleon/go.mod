@@ -1,6 +1,6 @@
 module github.com/chameleon-db/chameleondb/chameleon
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/fatih/color v1.18.0

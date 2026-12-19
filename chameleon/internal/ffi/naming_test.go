@@ -2,6 +2,17 @@ package ffi
 
 import "testing"
 
+func TestPluralSuffixes(t *testing.T) {
+	for entity, table := range map[string]string{"Topaz": "topazes", "Quiz": "quizzes", "Buzz": "buzzes", "Wish": "wishes", "Dish": "dishes", "Watch": "watches", "Church": "churches", "Prefix": "prefixes", "Suffix": "suffixes"} {
+		if got, err := EntityToTable(entity); err != nil || got != table {
+			t.Errorf("%s: %s %v", entity, got, err)
+		}
+		if got, err := TableToEntity(table); err != nil || got != entity {
+			t.Errorf("%s: %s %v", table, got, err)
+		}
+	}
+}
+
 func TestEntityToTable(t *testing.T) {
 	tests := map[string]string{
 		"User":        "users",

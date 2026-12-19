@@ -11,28 +11,31 @@
 //! See [`CATALOG_ONLY_TYPES`].
 
 use crate::ast::{DefaultValue, FieldType};
-use crate::sql::naming::{entity_to_table, quote_ident};
+use crate::ast::{Entity, Naming};
+use crate::sql::naming::{entity_to_table, pascal_to_snake};
 
 use super::model::CanonicalDefault;
 
-/// Storage name of an entity's table, under the current naming rule
-/// (`OrderItem` -> `order_items`).
-pub fn table_name(entity: &str) -> String {
-    entity_to_table(entity)
+pub use crate::sql::naming::is_storable;
+
+pub fn table_name(entity: &Entity, naming: Naming) -> String {
+    entity
+        .storage
+        .table
+        .clone()
+        .unwrap_or_else(|| match naming {
+            Naming::Plural => entity_to_table(&entity.name),
+            Naming::Exact => pascal_to_snake(&entity.name),
+        })
 }
 
-/// Storage name of a field's column. The migration generator emits names
-/// unquoted, and unquoted names are folded to lower case by the database, so
-/// the canonical name is the ASCII lower-case form.
-pub fn column_name(field: &str) -> String {
-    field.to_ascii_lowercase()
-}
-
-/// True when `name` can be stored as it is: the same rule that
-/// `quote_ident` enforces (ASCII, starts with a letter or `_`, at most 63
-/// bytes). A longer name would be truncated by PostgreSQL.
-pub fn is_storable(name: &str) -> bool {
-    quote_ident(name).is_some()
+pub fn column_name(entity: &Entity, field: &str) -> String {
+    entity
+        .storage
+        .columns
+        .get(field)
+        .cloned()
+        .unwrap_or_else(|| field.to_owned())
 }
 
 /// Engine-neutral name of a field type, matching what the type means today.
@@ -182,8 +185,9 @@ mod tests {
 
     #[test]
     fn names_follow_the_storage_rules() {
-        assert_eq!(table_name("OrderItem"), "order_items");
-        assert_eq!(column_name("displayName"), "displayname");
+        let entity = Entity::new("OrderItem".into());
+        assert_eq!(table_name(&entity, Naming::Plural), "order_items");
+        assert_eq!(column_name(&entity, "displayName"), "displayName");
         assert!(is_storable("users"));
         assert!(!is_storable(&"a".repeat(64)));
     }
