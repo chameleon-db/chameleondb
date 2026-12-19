@@ -70,13 +70,29 @@ func TestAliasesAndRelationsRoundTrip(t *testing.T) {
 
 func TestNoInventedCatalogValues(t *testing.T) {
 	expr := "clock_timestamp()"
-	for _, col := range []ColumnInfo{{Name: "a", Type: "inet"}, {Name: "a", Type: "timestamp with time zone", DefaultVal: &expr}, {Name: "a", Type: "bigint", Generated: true}} {
-		tables := []TableInfo{{Name: "sample", Columns: []ColumnInfo{col}}}
-		_, err := Project(tables)
-		require.ErrorContains(t, err, "no canonical")
-		source, err := GenerateChameleonSchema(tables)
-		require.NoError(t, err)
-		require.Contains(t, source, "WARNING")
-		require.NotContains(t, source, expr)
+	tables := []TableInfo{
+		{Name: "child", Columns: []ColumnInfo{{Name: "ref", Type: "bigint"}}, ForeignKeys: []ForeignKeyInfo{{Columns: []string{"ref"}, ReferencedTable: "sample", ReferencedColumns: []string{"address"}}}},
+		{Name: "sample", PrimaryKey: []string{"address"}, Unique: [][]string{{"address", "created"}, {"created"}}, Columns: []ColumnInfo{
+			{Name: "created", Type: "timestamp with time zone", DefaultVal: &expr},
+			{Name: "address", Type: "inet", DefaultVal: &expr},
+			{Name: "seq", Type: "bigint", Generated: true},
+		}},
 	}
+	doc, err := Project(tables)
+	require.NoError(t, err)
+	require.Equal(t, []Unsupported{
+		{"unsupported_default", "Default expression has no canonical representation", "sample.address"},
+		{"unsupported_type", "PostgreSQL type inet", "sample.address"},
+		{"unsupported_default", "Default expression has no canonical representation", "sample.created"},
+		{"unsupported_default", "Identity or generated column", "sample.seq"},
+	}, doc.Unsupported)
+	require.Empty(t, doc.Storage.Tables[0].ForeignKeys)
+	sample := doc.Storage.Tables[1]
+	require.Empty(t, sample.PrimaryKey)
+	require.Equal(t, [][]string{{"created"}}, sample.Unique)
+	require.Equal(t, []StoredColumn{{Name: "created", Type: "instant"}, {Name: "seq", Type: "int64"}}, sample.Columns)
+	source, err := GenerateChameleonSchema(tables[1:])
+	require.NoError(t, err)
+	require.Contains(t, source, "WARNING")
+	require.NotContains(t, source, expr)
 }

@@ -40,7 +40,7 @@ type observedKey struct {
 	introspect.ForeignKeyInfo
 }
 
-func observedKeys(tables []introspect.TableInfo) []observedKey {
+func observedKeys(tables []introspect.StoredTable) []observedKey {
 	keys := []observedKey{}
 	for _, table := range tables {
 		for _, key := range table.ForeignKeys {
@@ -210,6 +210,11 @@ confirmation, it fails with usage_error (use --force or -o).`,
 		printSuccess(fmt.Sprintf("Found %d table(s)", len(tables)))
 		_ = journalLogger.Log("introspect", "tables_scanned", map[string]interface{}{"tables": len(tables)}, nil)
 
+		catalog, err := introspect.Project(tables)
+		if err != nil {
+			return cliout.Errorf(cliout.CodeInternal, "catalog projection failed: %w", err)
+		}
+
 		// Generate schema output.
 		printInfo("Generating schema...")
 		schema, notes, err := introspect.GenerateChameleonSchemaReport(tables)
@@ -234,12 +239,12 @@ confirmation, it fails with usage_error (use --force or -o).`,
 		printSuccess(fmt.Sprintf("Schema written to %s", outputFile))
 		warnings, unmapped := splitTypeNotes(notes)
 		printTypeNotes(warnings, unmapped)
-		findings := introspect.Findings(tables)
+		findings := catalog.Unsupported
 		for _, item := range findings {
 			printWarning("%q (%s): %q", item.Path, item.Construct, item.Detail)
 		}
 		setResult(introspectReport{
-			ForeignKeys: observedKeys(tables),
+			ForeignKeys: observedKeys(catalog.Storage.Tables),
 			Unsupported: findings,
 			Output:      outputFile,
 			Tables:      len(tables),

@@ -226,7 +226,12 @@ Introspection emits `keyless;` for a table without a primary key. For example,
 a primary key. Declare exactly one primary key or explicitly use `keyless;`.
 Unique constraints are still allowed on a keyless entity.
 Type suggestions and unrepresentable defaults can also require manual edits.
-The six constraint and index codes do not cover such column-level limitations.
+`data.unsupported` also reports `unsupported_type` and `unsupported_default`
+at `table.column`. The first means the observed type has no canonical mapping.
+The second covers unrecognized defaults, identities and generated columns.
+Both can occur at one path. Details omit the default expression. The file
+can contain a type suggestion for review even when storage cannot represent
+the type. See [Introspection](types.md#introspection) for the mapping.
 This is a subset of the catalog. Standalone non-partial indexes are outside it.
 
 ## Ordered keys and relations on the v1.5 development branch

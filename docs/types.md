@@ -107,6 +107,13 @@ Query filters on `timestamp`, `date` and `json` values are limited; see backlog 
 
 Any other type is **unmapped**: the column is written as `string` with a comment, and listed in the summary and in `--json` (`data.unmapped`). Review the output before using it.
 
+The observed catalog and the generated DSL have different roles. For example,
+PostgreSQL `integer` has canonical type `int32` and gets a warning when
+suggested as DSL `int`. PostgreSQL `json` has no equivalent to preserve its
+text semantics, so it also gets `unsupported_type`. An unknown default
+or column generation rule gets `unsupported_default`. Read both findings
+and type notes before using the generated file.
+
 ## Existing databases
 
 `migrate` creates tables and never alters them. A table created before v1.4.0 keeps `INTEGER` for `int` and `TIMESTAMP` (without zone) for `timestamp`. See the CHANGELOG migration notes for the `ALTER TABLE` statements that bring such columns to the current contracts.

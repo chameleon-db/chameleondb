@@ -9,6 +9,7 @@ and this project adheres to Semantic Versioning (pre-1.0).
 ## [Unreleased]
 
 ### Introspection
+- `unsupported_type` and `unsupported_default` report column-level gaps in the observed catalog, including identity and generated expressions.
 - Declare `keyless;` on entities without a primary key. Introspection emits it automatically. Keyed writes still require a primary key.
 - PostgreSQL introspection now emits `naming exact`, ordered composite keys,
   belongs-to relations, supported defaults and arrays. Inferred names retain

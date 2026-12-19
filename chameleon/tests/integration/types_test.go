@@ -300,6 +300,7 @@ CREATE TABLE legacy_readings (
     count INTEGER NOT NULL,
     taken_at TIMESTAMP NOT NULL,
     payload JSON,
+    captured TIMESTAMPTZ DEFAULT clock_timestamp(),
     blob BYTEA,
     CONSTRAINT positive_count CHECK (count >= 0)
 )`)
@@ -330,6 +331,8 @@ CREATE TABLE legacy_readings (
 	p := &cliProject{t: t, dir: t.TempDir(), dbURL: testConfig().ConnectionString()}
 	require.NoError(t, os.MkdirAll(filepath.Join(p.dir, "schemas"), 0o755))
 	env := p.want(p.run(nil, "introspect", p.dbURL, "-o", "out.cham", "--json"), 0)
+	require.Contains(t, env.Data["unsupported"], map[string]any{"path": "legacy_readings.payload", "construct": "unsupported_type", "detail": "PostgreSQL type json"})
+	require.Contains(t, env.Data["unsupported"], map[string]any{"path": "legacy_readings.captured", "construct": "unsupported_default", "detail": "Default expression has no canonical representation"})
 	require.Contains(t, env.Data["unsupported"], map[string]any{"path": "legacy_readings.positive_count", "construct": "check_constraint", "detail": "Check constraint"})
 	unmapped, ok := env.Data["unmapped"].([]interface{})
 	require.True(t, ok, "data.unmapped is an array: %v", env.Data)

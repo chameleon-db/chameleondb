@@ -20,8 +20,11 @@ overrides for physical spellings. It infers belongs-to names from a single
 
 Each supported round trip reads the database twice, checks byte equality of
 the generated files and compares canonical storage in observed mode. The
-`keyless` fixture regenerates an explicit `keyless;` with an empty primary key. The six codes below cover constraints and indexes.
-Types and defaults without a canonical mapping currently fail projection.
+`keyless` fixture regenerates an explicit `keyless;` with an empty primary key.
+A column without a canonical type and any keys that depend on it are excluded
+from supported storage. An unsupported default leaves the typed column in
+storage with a null default. Check the findings to distinguish this from
+a column without a default. A column can have both findings.
 Report every expectation change in the stage handoff.
 
 Sort tables and columns by name, unique keys and foreign keys lexicographically
@@ -33,6 +36,8 @@ table, table.column or table.object path and a nonempty detail.
 
 | Stable construct | Catalog feature |
 | --- | --- |
+| `unsupported_type` | No canonical representation for the PostgreSQL type |
+| `unsupported_default` | Unrepresentable default, identity or generated column |
 | `check_constraint` | CHECK |
 | `deferrable_foreign_key` | DEFERRABLE foreign key |
 | `partial_index` | Index with a predicate |
