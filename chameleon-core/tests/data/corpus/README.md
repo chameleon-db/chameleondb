@@ -36,6 +36,7 @@ table, table.column or table.object path and a nonempty detail.
 
 | Stable construct | Catalog feature |
 | --- | --- |
+| `partitioned_table` | Partitioned root at the physical table path. Keep supported columns and keys, skip individual partitions. |
 | `unsupported_type` | No canonical representation for the PostgreSQL type |
 | `unsupported_default` | Unrepresentable default, identity or generated column |
 | `check_constraint` | CHECK |

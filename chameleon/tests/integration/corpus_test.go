@@ -95,6 +95,10 @@ func validateCorpus(data []byte) error {
 			return fmt.Errorf("invalid unsupported item at %q", u.Path)
 		}
 		switch u.Construct {
+		case "partitioned_table":
+			if qualified {
+				return fmt.Errorf("expected a table path for %s", u.Construct)
+			}
 		case "check_constraint", "deferrable_foreign_key", "partial_index", "exclusion_constraint", "fk_match_full", "set_null_column_list", "unsupported_type", "unsupported_default":
 		default:
 			return fmt.Errorf("unknown construct %q", u.Construct)

@@ -249,8 +249,8 @@ unless indicated below.
 
 | Object or feature | What introspection reads or skips |
 |---|---|
-| Partitioned root (`PARTITION BY`) | Reads the root as an ordinary table. Skips the strategy, partition key and bounds. |
-| Individual partitions | Skips the tables entirely, including their local objects. |
+| Partitioned root (`PARTITION BY`) | Keeps the supported columns and keys. Reports `partitioned_table` once at the physical table name. The generated entity omits the partition strategy, partition key and bounds. |
+| Individual partitions | Skips the tables entirely, including subpartitioned children and their local objects. |
 | Traditional inheritance (`INHERITS`) | Reads parent and child as separate tables, including inherited columns on the child. Skips the inheritance link. |
 | `UNLOGGED` | Reads the table and skips its persistence setting. |
 | Temporary tables | Skips them even in the creating session. Only the `public` schema is scanned. |
@@ -261,8 +261,15 @@ unless indicated below.
 | Sequences | Skips sequence objects, ownership and settings. A column default using `nextval` is reported as `unsupported_default`. |
 | Enum types | Skips type definitions and labels. A column using an enum is reported as `unsupported_type` and receives a `string` placeholder for review. |
 
-Review these objects separately before using a generated schema to create
-another database.
+For a partitioned root named `Event Log`, `introspect --json` includes the
+following entry in `data.unsupported` even if the root has no partitions.
+
+```json
+{"construct":"partitioned_table","path":"Event Log","detail":"Partitioning is not represented in the generated schema"}
+```
+
+Using the generated schema in an empty database creates an ordinary table.
+Review the original partition definition before applying that schema.
 
 ## Ordered keys and relations on the v1.5 development branch
 

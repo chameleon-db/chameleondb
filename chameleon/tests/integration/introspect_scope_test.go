@@ -2,6 +2,8 @@ package integration
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -108,7 +110,10 @@ func TestIntrospectObjectScope(t *testing.T) {
 		names = append(names, table.Name)
 	}
 	require.Equal(t, []string{"base", "cache", "derived", "events", "jobs"}, names)
-	require.Equal(t, []introspect.Unsupported{{Construct: "unsupported_type", Path: "jobs.status", Detail: "PostgreSQL type public.state"}}, doc.Unsupported)
+	require.Equal(t, []introspect.Unsupported{
+		{Construct: "partitioned_table", Path: "events", Detail: "Partitioning is not represented in the generated schema"},
+		{Construct: "unsupported_type", Path: "jobs.status", Detail: "PostgreSQL type public.state"},
+	}, doc.Unsupported)
 	for _, i := range []int{0, 1, 3} {
 		table := doc.Storage.Tables[i]
 		require.Equal(t, []introspect.StoredColumn{{Name: "id", Type: "int64"}}, table.Columns)
@@ -173,4 +178,30 @@ func TestIntrospectPostgresTypeMatrix(t *testing.T) {
 	}
 	require.Equal(t, []string{"bytes"}, unmapped)
 	require.Equal(t, []string{"i2", "i4", "s4", "bounded", "padded", "amount", "f4", "local_time", "raw_json", "numbers", "fixed"}, warnings)
+}
+
+func TestCLIIntrospectPartitionedRoot(t *testing.T) {
+	p := newCLIProject(t)
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, p.dbURL)
+	require.NoError(t, err)
+	defer conn.Close(ctx)
+	_, err = conn.Exec(ctx, `
+ CREATE TABLE "Event Log" (tenant bigint, seq bigint, PRIMARY KEY (tenant, seq)) PARTITION BY LIST (tenant);
+ CREATE TABLE tenant_one PARTITION OF "Event Log" FOR VALUES IN (1) PARTITION BY RANGE (seq);
+ CREATE TABLE first_batch PARTITION OF tenant_one FOR VALUES FROM (0) TO (10);`)
+	require.NoError(t, err)
+	env := p.want(p.run(nil, "introspect", p.dbURL, "-o", "observed.cham", "--json"), 0)
+	require.Equal(t, float64(1), env.Data["tables"])
+	require.Equal(t, []any{map[string]any{
+		"construct": "partitioned_table", "path": "Event Log", "detail": "Partitioning is not represented in the generated schema",
+	}}, env.Data["unsupported"])
+	data, err := os.ReadFile(filepath.Join(p.dir, "schemas", "observed.cham"))
+	require.NoError(t, err)
+	source := string(data)
+	require.Contains(t, source, `@table("Event Log")`)
+	require.Contains(t, source, "primary (tenant, seq);")
+	require.Equal(t, 1, strings.Count(source, "entity "))
+	_, err = ffi.SchemaDigest(source)
+	require.NoError(t, err)
 }

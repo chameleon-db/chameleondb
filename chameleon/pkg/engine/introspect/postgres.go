@@ -76,19 +76,32 @@ func readTables(ctx context.Context, conn *pgx.Conn, name *string) ([]TableInfo,
 	if _, err = tx.Exec(ctx, "SET LOCAL search_path = pg_catalog"); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT t.relname`+publicTables+` AND ($1::text IS NULL OR t.relname=$1) ORDER BY t.relname COLLATE "C"`, name)
+	rows, err := tx.Query(ctx, `SELECT t.relname, t.relkind = 'p'`+publicTables+` AND ($1::text IS NULL OR t.relname=$1) ORDER BY t.relname COLLATE "C"`, name)
 	if err != nil {
 		return nil, err
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type relation struct {
+		Name        string
+		Partitioned bool
+	}
+	relations, err := pgx.CollectRows(rows, pgx.RowToStructByPos[relation])
 	if err != nil {
 		return nil, err
 	}
-	tables := make([]TableInfo, len(names))
-	byName := make(map[string]*TableInfo, len(names))
-	for i, n := range names {
-		tables[i] = TableInfo{Name: n, PrimaryKey: []string{}, Unique: [][]string{}, ForeignKeys: []ForeignKeyInfo{}, Unsupported: []Unsupported{}}
-		byName[n] = &tables[i]
+	names := make([]string, len(relations))
+	tables := make([]TableInfo, len(relations))
+	byName := make(map[string]*TableInfo, len(relations))
+	for i, r := range relations {
+		names[i] = r.Name
+		tables[i] = TableInfo{Name: r.Name, PrimaryKey: []string{}, Unique: [][]string{}, ForeignKeys: []ForeignKeyInfo{}, Unsupported: []Unsupported{}}
+		if r.Partitioned {
+			tables[i].Unsupported = append(tables[i].Unsupported, Unsupported{
+				Construct: "partitioned_table",
+				Detail:    "Partitioning is not represented in the generated schema",
+				Path:      r.Name,
+			})
+		}
+		byName[r.Name] = &tables[i]
 	}
 	if err := readColumns(ctx, tx, names, byName); err != nil {
 		return nil, err
