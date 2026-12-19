@@ -52,6 +52,19 @@ func ddlKeys(t *testing.T, c *pgx.Conn) []string {
 	return keys
 }
 
+func assertDDLShape(t *testing.T, name, sql string) {
+	t.Helper()
+	require.Contains(t, sql, "FOREIGN KEY")
+	if name == "cycle" {
+		require.True(t, strings.HasPrefix(sql, "DO $"))
+		require.Equal(t, 1, strings.Count(sql, "ALTER TABLE"))
+		return
+	}
+	require.True(t, strings.HasPrefix(sql, "CREATE TABLE IF NOT EXISTS "))
+	require.NotContains(t, sql, "DO ")
+	require.NotContains(t, sql, "ALTER ")
+}
+
 func TestDDLPreviewAndApply(t *testing.T) {
 	for name, count := range map[string]int{"ordered": 6, "cycle": 4, "self": 2} {
 		t.Run(name, func(t *testing.T) {
@@ -64,14 +77,7 @@ func TestDDLPreviewAndApply(t *testing.T) {
 			require.NotContains(t, preview.Data, "statements")
 			require.NotContains(t, preview.Data, "differences")
 			sql := preview.Data["sql"].(string)
-			if name == "cycle" {
-				require.True(t, strings.HasPrefix(sql, "DO $"))
-				require.Equal(t, 1, strings.Count(sql, "ALTER TABLE"))
-			} else {
-				require.True(t, strings.HasPrefix(sql, "CREATE TABLE IF NOT EXISTS"))
-				require.NotContains(t, sql, "DO ")
-				require.NotContains(t, sql, "ALTER ")
-			}
+			assertDDLShape(t, name, sql)
 			require.Empty(t, ddlKeys(t, c))
 			applied := applyDDL(t, p)
 			require.Equal(t, sql, applied.Data["sql"])
@@ -149,15 +155,7 @@ func TestDDLPrintedScriptInPSQL(t *testing.T) {
 			p := newCLIProject(t)
 			p.writeSchema(ddlSchema(t, name))
 			sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
-			if name == "ordered" {
-				require.True(t, strings.HasPrefix(sql, "CREATE TABLE IF NOT EXISTS "))
-				require.NotContains(t, sql, "DO ")
-				require.NotContains(t, sql, "ALTER ")
-				require.Contains(t, sql, "FOREIGN KEY")
-			} else {
-				require.True(t, strings.HasPrefix(sql, "DO $"))
-				require.Contains(t, sql, "ALTER TABLE")
-			}
+			assertDDLShape(t, name, sql)
 			var notices []string
 			c := ddlConnection(t, &notices)
 			require.NotContains(t, runDDLInPSQL(t, sql), "not altered")
