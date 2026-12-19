@@ -232,7 +232,37 @@ The second covers unrecognized defaults, identities and generated columns.
 Both can occur at one path. Details omit the default expression. The file
 can contain a type suggestion for review even when storage cannot represent
 the type. See [Introspection](types.md#introspection) for the mapping.
-This is a subset of the catalog. Standalone non-partial indexes are outside it.
+An empty `primary_key` in the supported projection alone does not establish
+that a table has no key. When a type is unsupported, the projection omits
+that column and any primary, unique or foreign key that depends on it, even
+on the referenced side. The `foreign_keys` JSON array follows that projection.
+The `.cham` generator uses the original catalog. For `id varchar(12) PRIMARY KEY`
+it keeps `id: string primary,` with a length warning and retains the dependent
+keys. It does not emit `keyless;` in this case. For `serial` it preserves the
+integer key and reports the sequence default as `unsupported_default`.
+
+### PostgreSQL object coverage
+
+The following behavior is exercised by `TestIntrospectObjectScope` on
+PostgreSQL 16. No finding is emitted for a skipped object or attribute
+unless indicated below.
+
+| Object or feature | What introspection reads or skips |
+|---|---|
+| Partitioned root (`PARTITION BY`) | Reads the root as an ordinary table. Skips the strategy, partition key and bounds. |
+| Individual partitions | Skips the tables entirely, including their local objects. |
+| Traditional inheritance (`INHERITS`) | Reads parent and child as separate tables, including inherited columns on the child. Skips the inheritance link. |
+| `UNLOGGED` | Reads the table and skips its persistence setting. |
+| Temporary tables | Skips them even in the creating session. Only the `public` schema is scanned. |
+| Row-level security | Skips enablement, enforcement flags and policies. |
+| Triggers | Skips trigger definitions and functions. |
+| Secondary non-unique indexes | Skips ordinary indexes. A partial index is reported as `partial_index`. |
+| Views | Skips them entirely. |
+| Sequences | Skips sequence objects, ownership and settings. A column default using `nextval` is reported as `unsupported_default`. |
+| Enum types | Skips type definitions and labels. A column using an enum is reported as `unsupported_type` and receives a `string` placeholder for review. |
+
+Review these objects separately before using a generated schema to create
+another database.
 
 ## Ordered keys and relations on the v1.5 development branch
 
