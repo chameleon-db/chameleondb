@@ -5,6 +5,8 @@ on:
     branches:
       - main
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -13,10 +15,11 @@ env:
   CARGO_TERM_COLOR: always
 
 # Required checks: "Rust clippy" and "Go lint". They fail the run when they find a problem.
-# Non-blocking checks: "Rust format (non-blocking)" and "Dependency audit (non-blocking)".
-# They report, but never fail the run. Do not add them to branch protection.
+# Rust format is non-blocking. Dependency audit fails the run on findings.
+# Keep both out of the required branch protection checks.
 jobs:
   rust-clippy:
+    if: github.event_name != 'schedule'
     name: Rust clippy
     runs-on: ubuntu-latest
     steps:
@@ -36,6 +39,7 @@ jobs:
         run: cargo clippy --locked --all-targets
 
   rust-format:
+    if: github.event_name != 'schedule'
     name: Rust format (non-blocking)
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -53,6 +57,7 @@ jobs:
         run: cargo fmt --check
 
   go-lint:
+    if: github.event_name != 'schedule'
     name: Go lint
     runs-on: ubuntu-latest
     steps:
@@ -94,9 +99,8 @@ jobs:
         run: go vet ./...
 
   dependency-audit:
-    name: Dependency audit (non-blocking)
+    name: Dependency audit
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v4

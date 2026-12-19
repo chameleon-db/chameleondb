@@ -34,7 +34,7 @@ Descriptions of the current code are kept separate from the future vision. **Inc
 
 ChameleonDB aims to be an **adaptive platform for governing the lifecycle of data models**. The schema is a declarative, versioned and auditable definition; databases are concrete operational states that may match that definition or diverge from it.
 
-It is not a new database engine and does not replace PostgreSQL. It provides definition, validation, evolution, governance and observability, making decisions and the limits of control explicit. Essential capabilities work locally and self-hosted, without a ChameleonDB cloud service.
+ChameleonDB works with PostgreSQL. The [current implementation](#18-current-state-versus-the-vision) runs locally. Broader governance, change planning and observability are goals for future versions.
 
 > The schema defines the intent; each database represents a real state; governance decides which changes become official and how they are applied.
 
@@ -306,21 +306,31 @@ Not a roadmap. A shape for sequencing, to be turned into scope after validation.
 | **H2b — Contract for offline and multi-backend** | Compatibility verdict between revisions; SQLite adapter for the portable subset; sync policy metadata; first integration spike with an existing sync engine. | At least one external team runs a real offline workload and confirms the schema-evolution pain and the value of the verdict. |
 | **H3 — Platform** | Optional hosted observation/audit; more backends; compliance-oriented capabilities after real-world evidence; ecosystem. | Sustainable business model validated; independent assurance where needed. |
 
-**Candidate first epics (not committed):**
+### H1a milestone — the DSL expresses more of what PostgreSQL stores
 
-1. **E1 — Trustworthy core:** canonical model and digest ([ADR-0005](adr/0005-canonical-schema-digest.md)), deterministic generation, security hardening, dependency updates, claims cleanup, CI gates.
-2. **E2 — Observe and drift:** faithful introspection for the declared subset, classification of divergence, reports. Depends on ADR-0008.
-3. **E3 — Gated apply:** risk-classified plans, destructive-change gate, role-based control verification ([ADR-0006](adr/0006-levels-of-control-and-role-enforcement.md)), audit trail.
+The v1.5 candidate implements physical naming, ordered keys, foreign-key
+actions and explicit keyless entities. Its [PostgreSQL reader](cli-reference.md#postgresql-introspection-on-the-v15-development-branch)
+projects supported storage and reports known gaps. Tests compare that
+projection with regenerated declarations. This is the first observation
+milestone. Environment baselines, drift classification and risk-based apply
+plans remain future work.
 
-Epics beyond these (compatibility verdict, SQLite adapter, sync policy) stay candidates until validation ([ADR-0009](adr/0009-offline-first-and-distributed-data.md), [ADR-0010](adr/0010-backend-strategy-and-capability-declarations.md)).
+The candidate epics remain E1 (core correctness), E2 (observation and
+drift) and E3 (controlled change). Gated plans and role verification depend
+on [ADR-0006](adr/0006-levels-of-control-and-role-enforcement.md).
+Compatibility checks, SQLite and sync policies still require validation.
 
 ## 18. Current state versus the vision
 
-This section is a dated summary; the detailed baseline is kept privately and re-validated before any public use.
+The CLI checks declarations and previews create-only DDL. The vault tracks
+canonical `chm2` identity and the bytes of each snapshot. Its local modes
+guard CLI operations. Direct database changes remain possible. A matching
+digest alone cannot show that a live database matches the project.
 
-As of the review of 2026-10-23, the repository contains: a schema DSL with parser, AST and type checker (Rust); SQL and migration generation; a Go CLI and runtime bridged to the Rust core; a local vault with schema hashing, integrity modes and a journal; PostgreSQL introspection; and unit and integration tests that pass in the reviewed environment (including integration tests against PostgreSQL 16). PostgreSQL is the only real backend.
-
-The vision of governance is broader than what the current code guarantees. It must not be presented as complete until implementation, tests and evidence exist. Before widening any security or automation promise, the base must be made predictable: query generation, determinism of output, the FFI boundary, vault and migration behaviour, dependency updates, release pipeline and distribution (the current shared-library linkage complicates installation). Specific findings are tracked privately and are published with their fixes.
+The [architecture overview](architecture/overview.md) separates the current
+Go and Rust implementation from the target architecture. See the
+[upgrade guide](migration/v1.5.md) for the operational boundaries of this
+candidate. PostgreSQL remains the only implemented backend.
 
 ## 19. Decision register
 

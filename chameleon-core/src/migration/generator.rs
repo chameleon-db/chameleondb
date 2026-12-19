@@ -61,7 +61,7 @@ pub(super) fn reference(key: &ForeignKey) -> Result<String> {
 }
 
 /// Canonical table and key order make the choice of cycle-closing edges stable.
-/// Keep an edge exactly when its target cannot already reach its source.
+/// Only references to other tables impose creation dependencies.
 #[derive(Default)]
 struct Dependencies<'a> {
     parents: BTreeMap<&'a str, BTreeSet<&'a str>>,
@@ -91,6 +91,10 @@ impl<'a> Dependencies<'a> {
             let name = table.name.as_str();
             graph.parents.entry(name).or_default();
             for key in &table.foreign_keys {
+                // PostgreSQL resolves self-references inside CREATE TABLE.
+                if key.referenced_table == name {
+                    continue;
+                }
                 if graph.reaches(&key.referenced_table, name) {
                     graph.deferred.entry(name).or_default().push(key);
                 } else {
@@ -244,10 +248,22 @@ mod tests {
     use crate::parse_schema;
 
     #[test]
-    fn guarded_constraints_follow_creation() {
+    fn self_reference_is_inline_without_a_block() {
+        let source = include_str!("../../tests/data/canonical/vectors/010-self-reference.cham");
+        let sql = generate_migration(&parse_schema(source).unwrap())
+            .unwrap()
+            .sql;
+        assert!(sql.starts_with("CREATE TABLE IF NOT EXISTS"));
+        assert!(sql.contains(r#"FOREIGN KEY ("parent_id") REFERENCES "categories"("id")"#));
+        assert!(!sql.contains("DO ") && !sql.contains("ALTER "));
+    }
+
+    #[test]
+    fn only_inter_table_cycles_require_guarded_constraints() {
+        let cycle = include_str!("../../tests/data/ddl/cycle.cham");
         for source in [
-            include_str!("../../tests/data/canonical/vectors/010-self-reference.cham"),
             include_str!("../../tests/data/canonical/vectors/011-cycle.cham"),
+            cycle,
         ] {
             let ddl = generate_migration(&parse_schema(source).unwrap())
                 .unwrap()
@@ -259,6 +275,21 @@ mod tests {
             assert_eq!(ddl.matches("ADD CONSTRAINT").count(), 1);
             assert!(!ddl.contains("DROP ") && !ddl.contains("TRUNCATE"));
         }
+    }
+
+    #[test]
+    fn a_deferred_owner_keeps_its_self_reference_inline() {
+        let source = include_str!("../../tests/data/ddl/cycle.cham").replace(
+            "alpha_id: int,",
+            "parent_id: int nullable, parent: Beta via parent_id, alpha_id: int,",
+        );
+        let sql = generate_migration(&parse_schema(&source).unwrap())
+            .unwrap()
+            .sql;
+        let (creates, _) = sql.split_once("ALTER TABLE").unwrap();
+        assert!(creates.contains(r#"FOREIGN KEY ("parent_id") REFERENCES "beta"("id")"#));
+        assert!(sql.contains(r#"ALTER TABLE "beta" ADD CONSTRAINT "beta_alpha_id_fkey""#));
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
     }
 
     #[test]

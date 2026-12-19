@@ -52,6 +52,19 @@ func ddlKeys(t *testing.T, c *pgx.Conn) []string {
 	return keys
 }
 
+func assertDDLShape(t *testing.T, name, sql string) {
+	t.Helper()
+	require.Contains(t, sql, "FOREIGN KEY")
+	if name == "cycle" {
+		require.True(t, strings.HasPrefix(sql, "DO $"))
+		require.Equal(t, 1, strings.Count(sql, "ALTER TABLE"))
+		return
+	}
+	require.True(t, strings.HasPrefix(sql, "CREATE TABLE IF NOT EXISTS "))
+	require.NotContains(t, sql, "DO ")
+	require.NotContains(t, sql, "ALTER ")
+}
+
 func TestDDLPreviewAndApply(t *testing.T) {
 	for name, count := range map[string]int{"ordered": 6, "cycle": 4, "self": 2} {
 		t.Run(name, func(t *testing.T) {
@@ -64,6 +77,7 @@ func TestDDLPreviewAndApply(t *testing.T) {
 			require.NotContains(t, preview.Data, "statements")
 			require.NotContains(t, preview.Data, "differences")
 			sql := preview.Data["sql"].(string)
+			assertDDLShape(t, name, sql)
 			require.Empty(t, ddlKeys(t, c))
 			applied := applyDDL(t, p)
 			require.Equal(t, sql, applied.Data["sql"])
@@ -87,7 +101,7 @@ func TestDDLPreviewAndApply(t *testing.T) {
 
 func TestDDLPreexisting(t *testing.T) {
 	for _, tc := range []struct{ name, source, existing, difference, want string }{
-		{"self", `entity Category { id: int primary, parent_id: int nullable, parent: Category, }`, "CREATE TABLE categories (id bigint primary key, parent_id bigint)", `table "categories" exists without constraint "categories_parent_id_fkey"; not altered`, ""},
+		{"self", `entity Category { id: int primary, parent_id: int nullable, parent: Category, }`, "CREATE TABLE categories (id bigint primary key, parent_id bigint)", "", ""},
 		{"old deferred owner", ddlSchema(t, "cycle"), "CREATE TABLE beta (id bigint primary key, alpha_id bigint)", `table "beta" exists without constraint "beta_alpha_id_fkey"; not altered`, "alpha_beta_id_fkey"},
 		{"new deferred owner", ddlSchema(t, "cycle"), "CREATE TABLE alpha (id bigint primary key, beta_id bigint)", "", "beta_alpha_id_fkey"},
 	} {
@@ -141,15 +155,7 @@ func TestDDLPrintedScriptInPSQL(t *testing.T) {
 			p := newCLIProject(t)
 			p.writeSchema(ddlSchema(t, name))
 			sql := p.want(p.run(nil, "migrate", "--dry-run", "--json"), 0).Data["sql"].(string)
-			if name == "ordered" {
-				require.True(t, strings.HasPrefix(sql, "CREATE TABLE IF NOT EXISTS "))
-				require.NotContains(t, sql, "DO ")
-				require.NotContains(t, sql, "ALTER ")
-				require.Contains(t, sql, "FOREIGN KEY")
-			} else {
-				require.True(t, strings.HasPrefix(sql, "DO $"))
-				require.Contains(t, sql, "ALTER TABLE")
-			}
+			assertDDLShape(t, name, sql)
 			var notices []string
 			c := ddlConnection(t, &notices)
 			require.NotContains(t, runDDLInPSQL(t, sql), "not altered")
@@ -238,14 +244,14 @@ func TestDDLPhysicalNames(t *testing.T) {
 			}
 			for _, path := range []string{"cli", "psql"} {
 				t.Run(shape+"/"+size+"/"+path, func(t *testing.T) {
-					checkPhysicalNames(t, path, source, table, column, count)
+					checkPhysicalNames(t, path, source, table, column, count, shape == "cycle")
 				})
 			}
 		}
 	}
 }
 
-func checkPhysicalNames(t *testing.T, path, source, table, column string, count int) {
+func checkPhysicalNames(t *testing.T, path, source, table, column string, count int, deferred bool) {
 	p := newCLIProject(t)
 	p.writeSchema(source)
 	var notices []string
@@ -291,16 +297,23 @@ func checkPhysicalNames(t *testing.T, path, source, table, column string, count 
 		return
 	}
 
-	// The CLI has no vault entry after psql. An equivalent FK
-	// under another name must be reported and left untouched.
+	// The CLI has no vault entry after psql. Only deferred constraints
+	// get a name check when their owner already exists.
 	quoted := pgx.Identifier{table}.Sanitize()
 	quotedKey := pgx.Identifier{key}.Sanitize()
 	_, err = c.Exec(ctx, "ALTER TABLE "+quoted+" RENAME CONSTRAINT "+quotedKey+" TO alternate_fk")
 	require.NoError(t, err)
 	before := ddlKeys(t, c)
-	message := "table " + quoted + " exists without constraint " + quotedKey + "; not altered"
-	require.Equal(t, []any{message}, applyDDL(t, p).Data["differences"])
-	require.Contains(t, runDDLInPSQL(t, sql), "exists without constraint")
+	report := applyDDL(t, p)
+	output := runDDLInPSQL(t, sql)
+	if deferred {
+		message := "table " + quoted + " exists without constraint " + quotedKey + "; not altered"
+		require.Equal(t, []any{message}, report.Data["differences"])
+		require.Contains(t, output, "exists without constraint")
+	} else {
+		require.Empty(t, report.Data["differences"])
+		require.NotContains(t, output, "exists without constraint")
+	}
 	require.Equal(t, before, ddlKeys(t, c))
 }
 

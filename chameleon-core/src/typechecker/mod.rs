@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(keys[0].referenced_columns, ["id"]);
         let ddl = crate::generate_migration(&schema).unwrap().sql;
         assert!(
-            ddl.contains("ALTER TABLE \"categories\" ADD CONSTRAINT \"categories_parent_id_fkey\"")
+            ddl.contains("CONSTRAINT \"categories_parent_id_fkey\" FOREIGN KEY (\"parent_id\")")
         );
     }
 

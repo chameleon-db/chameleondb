@@ -152,10 +152,25 @@ CI (`.github/workflows/lint.yml`) runs these on every pull request:
 |---|---|---|
 | `Rust clippy` (`make check-runtime-identity` and `cargo clippy --all-targets`) | required | Fails on any error (default-deny lints). Warnings are reported, not yet fatal. |
 | `Go lint` (`gofmt -l`, `go vet ./...`) | required | |
-| `Rust format (non-blocking)` | non-blocking | `cargo fmt --check` does not pass on the current tree; a formatting-only change is pending. |
-| `Dependency audit (non-blocking)` | non-blocking | `cargo audit` and `govulncheck`. Read the result; it does not fail the run yet. |
+| `Rust format (non-blocking)` | non-blocking | Runs `cargo fmt --check` and reports formatting differences. |
+| `Dependency audit` | optional for branch protection | Findings from `cargo audit` or `govulncheck` fail the workflow. The audit also runs alone on Mondays at 06:17 UTC. |
 
 Tests and coverage run in `coverage.yml`. A non-blocking check must not be added to branch protection. "Required" means that you mark the check as required in the repository's branch protection settings; the workflow alone does not enforce it.
+
+### Local v1.5 release acceptance
+
+Run `scripts/v1.5-acceptance.sh` from a checkout with Docker Compose,
+`psql`, `cargo-audit` and the other `sanity-full` prerequisites. Use the
+default disposable PostgreSQL 16 service. The integration suite recreates
+the test database's public schema and creates separate corpus databases.
+Do not point the tests at data you need.
+
+The script runs `make sanity-full` once and checks that the required tests
+actually ran, including the server major version, corpus round trips, repeated
+DDL, CLI no-op applies, vault upgrade and example checks. Missing tools or
+skipped acceptance cases fail the run. Run `scripts/test-v1.5-acceptance.sh`
+for the script's offline failure cases. Verify hosted Codecov and the
+claims review separately before tagging.
 
 ## Working on the Rust core
 

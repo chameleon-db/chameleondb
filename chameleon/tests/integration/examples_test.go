@@ -129,10 +129,15 @@ func TestExamplesMigrate(t *testing.T) {
 				t.Fatalf("not applied: %v\n%s", env.Data, r)
 			}
 
-			// Applying again plans nothing.
+			// Preview and a second real apply must both leave the applied version alone.
 			env = p.want(p.run(nil, "migrate", "--json"), 0)
 			if env.Data["up_to_date"] != true {
 				t.Fatalf("not up to date after the apply: %v", env.Data)
+			}
+			before := p.vaultFile("manifest.json")
+			env = p.want(p.run(nil, "migrate", "--apply", "--json", "--no-input"), 0)
+			if env.Data["up_to_date"] != true || env.Data["applied"] != false || env.Data["version"] != "v001" || p.vaultFile("manifest.json") != before {
+				t.Fatalf("expected a no-op second apply at v001: %v", env.Data)
 			}
 		})
 	}

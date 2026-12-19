@@ -160,6 +160,9 @@ func TestCorpusLoad(t *testing.T) {
 	admin, err := pgx.Connect(ctx, config.ConnectionString())
 	require.NoError(t, err)
 	defer admin.Close(ctx)
+	var major int
+	require.NoError(t, admin.QueryRow(ctx, "SELECT current_setting('server_version_num')::int / 10000").Scan(&major))
+	t.Logf("Corpus PostgreSQL major: %d", major)
 	for _, file := range corpusFiles(t) {
 		t.Run(filepath.Base(file), func(t *testing.T) {
 			sql, err := os.ReadFile(file)

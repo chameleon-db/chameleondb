@@ -285,6 +285,7 @@ fn ddl_covers_canonical_constraints() {
                     .join(", ")
             };
             match table.primary_key.as_slice() {
+                [] => assert!(!sql.contains("PRIMARY KEY")),
                 [name] => assert!(column(name).contains("PRIMARY KEY")),
                 key => assert!(sql.contains(&format!("PRIMARY KEY ({})", list(key)))),
             }

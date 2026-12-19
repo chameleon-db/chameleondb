@@ -110,6 +110,11 @@ Without a database you can already use `validate`, `migrate --dry-run`, `status`
 
 ## Schema identity
 
+Upgrading from v1.4? Follow the [migration guide](migration/v1.5.md)
+([Español](migration/v1.5.es.md)) before deploying the new runtime.
+`up_to_date` compares the declaration with the recorded version and apply
+state. It can be true while an old physical name remains in PostgreSQL.
+
 Each vault version records two values ([ADR-0005](adr/0005-canonical-schema-digest.md)):
 
 - **Schema digest** (`schema_digest`): the canonical digest of the schema, computed by the Rust core. Schemas that differ only in comments, formatting, declaration order or line endings share it; any change of meaning (a column, a type, a default, a key, an entity or relation name) changes it. It decides whether the project schema is a new version. People see its first 12 hex digits without the format and algorithm prefix (`Digest: 3fa9c2e01b7d`); `--json` has the full string.
@@ -157,7 +162,7 @@ A new project starts in `readonly` mode. `readonly` locks the schema **after the
 For a fixed schema, the generator orders output deterministically.
 
 - Generated column lists put a field-level primary key first, then sort by logical name. Explicit SELECT projections keep their requested order. A composite key retains its declared order in the constraint.
-- Migration order follows foreign key dependencies. Among tables ready to create, the physical name breaks ties. Cycle-closing edges and self-references are handled after table creation.
+- Migration order follows foreign key dependencies. Among tables ready to create, the physical name breaks ties. Self-references stay inside `CREATE TABLE`. Only keys that close a cycle between distinct tables are added after creation.
 - The canonical model sorts foreign keys and unique constraints by their ordered column lists.
 
 The tests in `chameleon-core/tests/determinism.rs` parse a schema 100 times and compare the output.
@@ -322,6 +327,12 @@ Review `chameleon migrate --dry-run` before upgrading from v1.4. Migrations leav
 
 With `--json` (schema version 1), `data.sql` is a single string when a plan is generated. It contains either an ordered list of standalone `CREATE TABLE IF NOT EXISTS` statements or one PostgreSQL `DO` block. Run the statements in order and keep any block intact. There is no `data.statements` array. The optional `data.differences` array contains the message text of PostgreSQL notices with code `CH001` during apply. It is omitted on dry runs and when there are no such notices.
 
-Without deferred constraints, the generator emits one plain `CREATE TABLE IF NOT EXISTS` statement per table, with inline foreign keys. Referenced tables come first. Only a self-reference or an edge that closes a cycle requires a `DO` block. The block records which tables existed before creation and adds deferred constraints afterward. It runs `ALTER TABLE ... ADD CONSTRAINT` only for a table created by that block and only when the named constraint is absent.
+Without deferred constraints, the generator emits one plain `CREATE TABLE IF NOT EXISTS` statement per table, with inline foreign keys. Referenced tables come first. Self-references are inline even if the same table participates in a cycle. Only edges that close a cycle between two or more tables require a `DO` block. The block records which tables existed before creation and adds deferred constraints afterward. It runs `ALTER TABLE ... ADD CONSTRAINT` only for a table created by that block and only when the named constraint is absent.
 
-When a pre-existing table lacks a deferred constraint, the block leaves it unchanged and emits a notice. During execution, the CLI prints the difference and includes it in `data.differences` with `--json`. For example, `table "categories" exists without constraint "categories_parent_id_fkey"; not altered`. The check matches the constraint name on the owning table. An equivalent constraint under a different name is reported as missing. It does not compare definitions or inspect a live catalog on a dry run. If the vault already records the current schema as applied, the CLI can return without executing the script.
+A resolved belongs-to relation contributes a constraint even without a
+has-many declaration. Matching inverse declarations produce one key.
+The block postpones creation of the constraint. It does not defer row checks
+until commit. A cycle with mandatory references can prevent the first insert.
+See [an example with a nullable parent](../examples/relational.cham).
+
+A missing inline key, including a self-reference, produces no `CH001` notice. When a pre-existing table lacks a deferred constraint, the block leaves it unchanged and emits `CH001`. During execution, the CLI prints the difference and includes it in `data.differences` with `--json`. For example, `table "beta" exists without constraint "beta_alpha_id_fkey"; not altered`. The check matches the constraint name on the owning table. An equivalent constraint under a different name is reported as missing. It does not compare definitions or inspect a live catalog on a dry run. If the vault already records the current schema as applied, the CLI can return without executing the script.

@@ -1,0 +1,5 @@
+// expect-error: keyless cannot be combined with a primary key
+entity Reading {
+    id: int primary,
+    keyless;
+}
