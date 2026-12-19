@@ -32,21 +32,29 @@ The near-term goal is to make schema change **observable and reviewable**: know 
 
 That direction is a plan, not a description of the current code. Read the [product definition](docs/product-definition.md) for scope, horizons and what is explicitly out of scope, and the [architecture overview](docs/architecture/overview.md) for how today's implementation relates to the target.
 
-## What works today
+## Trying the v1.5 candidate
 
-- **Schema language and checker.** Declare entities, fields and relations in `.cham` files; parse and type-check them.
-- **Migration generation for PostgreSQL.** Preview the SQL (`--dry-run`) and apply it.
+The examples on this branch target the v1.5 source tree. The published
+installer follows tagged releases. Before switching an existing project,
+read the [upgrade guide](docs/migration/v1.5.md) or its
+[Spanish translation](docs/migration/v1.5.es.md). Check mixed-case columns
+and plural names such as `Quiz` before applying DDL.
+
+## What works on this branch
+
+- **Schema language and checker.** Declare physical names, ordered keys, relations and referential actions in `.cham` files. Use `keyless;` explicitly for a table without a primary key.
+- **Migration generation for PostgreSQL.** Preview SQL with `--dry-run`. Apply creates missing tables and adds cycle-closing constraints only to tables created in the same run. Existing tables keep their structure and data.
 - **Schema Vault.** Each registered schema version is stored locally with its canonical schema digest (its identity: comments, formatting and declaration order do not change it), a SHA-256 hash of the stored text (to detect a snapshot changed later) and its parent version.
 - **Integrity modes.** Four modes (`readonly`, `standard`, `privileged`, `emergency`) decide whether schema changes are allowed. Raising the mode asks for a password. The modes are guards in the CLI; they are not access control.
 - **Integrity verification and event log.** Checks the vault before operations and appends the events of the CLI to a plain-text log. The log can be edited by anyone with write access; it is not a compliance record.
-- **Introspection.** Generate a schema from an existing PostgreSQL database.
+- **Introspection.** Generate a reviewable schema from PostgreSQL public tables. Inspect [unsupported objects and warnings](docs/cli-reference.md#postgresql-object-coverage) before using the file.
 - **Data-access layer.** A query and mutation builder for Go with field selection, eager loading and write guards (updates and deletes without a filter are blocked). This layer is a supporting component and its scope is under review ([ADR-0007](docs/adr/0007-data-access-layer-scope.md)).
 
 ### What the guarantees mean
 
 - The vault **detects** changes made to its files outside the tool. It does **not** protect against someone who can edit both the files and their hashes.
 - Integrity modes control what the **CLI** allows. They do not replace database permissions; a user with direct database access is not restricted by them.
-- The schema digest identifies content (comments, formatting and declaration order do not change it, [ADR-0005](docs/adr/0005-canonical-schema-digest.md)). It is not a signature. ChameleonDB does not compare a live database with your schema yet.
+- The schema digest identifies content (comments, formatting and declaration order do not change it, [ADR-0005](docs/adr/0005-canonical-schema-digest.md)). It is not a signature. The CLI has no general live drift report. A vault match alone cannot confirm the live structure.
 - The full list of guarantees, threats and exclusions is in the [security model](docs/en/SECURITY.md).
 
 ## Quick start
@@ -91,11 +99,13 @@ chameleon version
 
 ### Your first project
 
+Set `DATABASE_URL` in your environment to point to a disposable PostgreSQL database before applying.
+
 ```bash
 mkdir my-project && cd my-project
-chameleon init                      # creates .chameleon/ with the vault
+chameleon init --no-input --no-example
 
-cat > schema.cham <<'EOF'
+cat > schemas/app.cham <<'EOF'
 entity User {
     id: uuid primary,
     email: string unique,
@@ -103,13 +113,15 @@ entity User {
 }
 EOF
 
-chameleon check schema.cham         # parse and type-check
+chameleon validate                  # check the configured schema paths
 chameleon migrate --dry-run         # preview the SQL
 chameleon migrate --apply           # register the version and apply it
 chameleon journal schema            # version history
 ```
 
-New vaults start in `readonly` mode, which blocks schema changes. To apply a migration, raise the mode first:
+The first apply creates
+the vault. After the first successful apply, the default `readonly` mode
+blocks further previews and applies. To continue editing in development:
 
 ```bash
 chameleon config auth set-password  # recommended: password for mode upgrades
@@ -138,6 +150,12 @@ entity Post {
 }
 ```
 
+Try [the relational example](examples/relational.cham) on its own. It maps
+a legacy table and column, targets an ordered unique pair and gives a tree
+a nullable parent. Run `chameleon validate examples/relational.cham` from
+the repository root. The [basic example](examples/basic_schema.cham) uses
+the default English plural strategy.
+
 ## Schema Vault
 
 The vault lives under `.chameleon/vault/`:
@@ -151,7 +169,7 @@ The vault lives under `.chameleon/vault/`:
 └── hashes/             # SHA-256 of each version (v001.hash, ...)
 ```
 
-Every `migrate` verifies the vault first. If a version file no longer matches its hash, the operation stops and reports which file differs. Treat this as **detection** of accidental or unexpected edits; see "What the guarantees mean" above.
+When a vault exists, `migrate` checks its integrity. If a version file no longer matches its hash, the operation stops and reports which file differs. Treat this as **detection** of accidental or unexpected edits; see "What the guarantees mean" above.
 
 ## Integrity modes
 
@@ -245,7 +263,7 @@ ChameleonDB is licensed under the **Apache License 2.0** ([LICENSE](LICENSE), [N
 
 ## Acknowledgments
 
-Ideas that influenced the project: Unix protection rings, Git's immutable hash-verified history, Prisma's schema-first approach and Datomic's immutability.
+Ideas that influenced the project: Unix protection rings, Git's content-addressed history, Prisma's schema-first approach and Datomic's immutability.
 
 ---
 

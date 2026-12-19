@@ -8,50 +8,67 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
-### Introspection
-- PostgreSQL partitioned roots now produce a `partitioned_table` finding. Introspection keeps supported columns and keys and skips the partition layout.
-- `unsupported_type` and `unsupported_default` report column-level gaps in the observed catalog, including identity and generated expressions.
-- Declare `keyless;` on entities without a primary key. Introspection emits it automatically. Keyed writes still require a primary key.
-- PostgreSQL introspection now emits `naming exact`, ordered composite keys,
-  belongs-to relations, supported defaults and arrays. Inferred names retain
-  plural suffixes. JSON adds `foreign_keys` and `unsupported` arrays.
+### Breaking
 
-### Breaking changes
-- Building from source or using the Go library now requires Go 1.26.12 or newer.
-- v1.5 quotes identifiers and preserves case. PostgreSQL folded an unquoted
-  v1.4 field like `displayName` to `displayname`. A v1.5 query asks for
-  `"displayName"` and fails on that table. Lowercase snake_case columns are
-  unaffected. `migrate` leaves existing tables alone. Rename the column or
-  map the field with `@column("displayname")`.
-- The default plural rule now adds es after x, z, ch or sh. Quiz and Buzz
-  become quizzes and buzzes (#117). These changes affect schema digests.
-  When the name changes, `migrate` creates a new empty table alongside the
-  old one. It leaves the data in the old table. Review the dry run and manually
-  rename affected tables before applying, for example
-  `ALTER TABLE "quizs" RENAME TO "quizzes";`, or keep the old spelling
-  with `@table("quizs")`.
-- Deferred foreign keys are checked by constraint name on the owning table.
-  An equivalent constraint with another name is reported as missing (PostgreSQL
-  notice `CH001`). The existing table stays unchanged.
+- Declared schema digests move from `chm1` to `chm2`. The new format includes
+  naming policy, physical mappings, relation names and referential actions.
+  Consumers that parse the digest prefix must recognize the new format.
+- PostgreSQL identifiers are quoted with their case preserved. A v1.4 field
+  `displayName` could be stored as `displayname`. A query for `"displayName"`
+  now fails there. Lowercase snake_case columns are unaffected.
+- Default English plurals change for endings x, z, ch and sh, including
+  `Quiz` → `quizzes` and `Buzz` → `buzzes` (#117).
+- A resolved belongs-to relation now creates a foreign key on a new table
+  even without the inverse relation. Conflicting declarations fail validation.
+- Building from source or using the Go library requires Go 1.26.12 or newer.
+
+### Migration notes
+
+- Read the [upgrade guide](docs/migration/v1.5.md) ([Español](docs/migration/v1.5.es.md)).
+  Run `verify --json`, validate and preview. Check real names independently.
+  An up-to-date vault can suppress SQL even if the physical names differ.
+- `migrate` leaves existing tables alone. Rename a folded column manually or
+  map it with `@column("displayname")`. If changed DDL runs with a new table
+  name it creates a new empty table alongside the old one. Keep `@table("quizs")`
+  or arrange the manual rename before applying.
+- `verify` flags recorded `chm1` digests with `older_format`. Preview computes
+  comparisons in memory. The first eligible apply records new digests or
+  conversion errors and logs prior digests without rewriting snapshot bytes.
+
+### Added
+
+- `naming plural;`, `naming exact;`, `@table` and `@column`. The Go runtime
+  and `playground-sql` resolve names through Rust.
+- Ordered composite primary, unique and foreign keys, alternate unique
+  targets, `on delete` and `on update`. Use `keyless;` explicitly for
+  tables without a primary key.
+- `engine.Key` for composite identity in `Get`, `FilterKey`, `Update` and
+  `Delete`. Single-field keys still accept scalars. Incomplete identities
+  fail before execution. Includes match ordered column pairs.
+- JSON v1 adds `foreign_keys` and `unsupported` to introspection and optional
+  `differences` to migration execution. See the [CLI contract](docs/cli-reference.md#json-output-and-exit-codes).
+
+### Changed
+
+- Acyclic DDL uses ordered `CREATE TABLE IF NOT EXISTS` statements with inline
+  foreign keys. Cycles and self-references use a `DO` block. It only adds
+  delayed constraints to tables created by that run. For an existing owner,
+  a missing name produces `CH001`. An equivalent constraint under another
+  name is also reported as missing.
+- PostgreSQL introspection emits `naming exact;`, keeps plural suffixes and
+  generates belongs-to relations, arrays and supported defaults. It reports
+  partitioned roots, column mapping gaps and unsupported constraints and
+  indexes. See [catalog coverage](docs/cli-reference.md#postgresql-object-coverage).
+- FFI functions document pointer, ownership and error contracts.
+- Reference documentation moved to docs.chameleondb.dev. `docs/en` and
+  `docs/es` keep the introduction, quick start and security model.
+  `docs/sp` was renamed to `docs/es` and the security model was translated.
 
 ### Fixed
-- `chameleon_validate_schema` returns an error instead of writing through a null `error_out`.
 
-### Changed
-- The v1.5 Go runtime and `playground-sql` now resolve `naming exact`,
-  `@table` and `@column` through the Rust core. Use logical field names in
-  filters, selections, keys and mutation inputs.
-- `Get`, `FilterKey`, `Update` and `Delete` accept a scalar for a single
-  primary field or an `engine.Key` for a composite identity. Incomplete
-  identity filters fail before execution. Includes match ordered column pairs.
-- Acyclic migrations emit standalone `CREATE TABLE IF NOT EXISTS` statements
-  in dependency order with inline foreign keys. Only cycles and self-references
-  require a PostgreSQL `DO` block. The block adds deferred constraints only
-  to tables it created during that run.
-- FFI functions document their pointer, ownership and error contracts (`# Safety`). `cargo clippy --all-targets` reports no warnings.
-
-### Changed
-- Documentation: reference documentation now lives on docs.chameleondb.dev. `docs/en` and `docs/es` keep the introduction, the quick start and the security model. `docs/sp` was renamed to `docs/es`; the Spanish security model was translated from the current English text.
+- Introspection now returns foreign keys and preserves each composite
+  unique constraint as one ordered key.
+- `chameleon_validate_schema` returns an error when `error_out` is null.
 
 ---
 
