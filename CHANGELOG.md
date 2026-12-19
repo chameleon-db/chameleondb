@@ -47,9 +47,17 @@ and this project adheres to Semantic Versioning (pre-1.0).
   fail before execution. Includes match ordered column pairs.
 - JSON v1 adds `foreign_keys` and `unsupported` to introspection and optional
   `differences` to migration execution. See the [CLI contract](docs/cli-reference.md#json-output-and-exit-codes).
+- `make corpus` validates and loads the PostgreSQL fixtures. `make check-runtime-identity`
+  checks for hard-coded row identity. `scripts/v1.5-acceptance.sh` runs the
+  full local checks and verifies PostgreSQL 16 and the corpus and example counts.
 
 ### Changed
 
+- The repository tracks `chameleon-core/Cargo.lock`. CI and release workflows
+  run `cargo build --locked`.
+- The managed integration database gets a random password per run. Docker
+  publishes its port only on loopback. Set `TEST_DB_EXTERNAL=1` to use an
+  existing test database.
 - Acyclic DDL uses ordered `CREATE TABLE IF NOT EXISTS` statements with inline
   foreign keys. Cycles and self-references use a `DO` block. It only adds
   delayed constraints to tables created by that run. For an existing owner,
