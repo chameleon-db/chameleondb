@@ -1,6 +1,6 @@
 # ChameleonDB releases
 
-**Current release: [v1.5.0-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.5.0-alpha)** (2026-12-19)
+**Current release: [v1.5.1-alpha](https://github.com/chameleon-db/chameleondb/releases/tag/v1.5.1-alpha)** (2026-12-21)
 
 This page is the overview of the current release: what it contains, what works, what does not, how to install it and what we are working on. The complete, version-by-version list of changes is the [CHANGELOG](CHANGELOG.md).
 
@@ -17,9 +17,17 @@ This page is the overview of the current release: what it contains, what works, 
 | **Security** | Report vulnerabilities privately, see [SECURITY.md](SECURITY.md) |
 | **Documentation** | [docs.chameleondb.dev](https://docs.chameleondb.dev) |
 
-## In this release: v1.5.0-alpha
+## In this release: v1.5.1-alpha
 
-**This release is breaking for projects that already applied a schema. Read the [upgrade guide](docs/migration/v1.5.md) ([Español](docs/migration/v1.5.es.md)) and the [release notes](docs/releases/v1.5.0-alpha.md) before upgrading.** A project with no applied schema can start fresh with `chameleon init`.
+A small follow-up to v1.5.0-alpha. No schema, vault or generated-SQL changes for existing projects; no migration is needed. See the [release notes](docs/releases/v1.5.1-alpha.md).
+
+- **A better first run.** `chameleon init` now writes an example schema that declares its relations, so the first `migrate --dry-run` shows the foreign keys and the order of the tables.
+- **A missing `DATABASE_URL` is reported as such.** `migrate --apply` without a connection string stops with `no database connection string` and a hint, before it records a version or a failed migration.
+- **Clearer messages.** A retried version says it was already registered, and a foreign key declared with different actions on both sides says which action differs.
+
+## Previous release: v1.5.0-alpha
+
+**That release is breaking for projects that already applied a schema. Read the [upgrade guide](docs/migration/v1.5.md) ([Español](docs/migration/v1.5.es.md)) and the [release notes](docs/releases/v1.5.0-alpha.md) before upgrading.** A project with no applied schema can start fresh with `chameleon init`.
 
 - **Storage names.** `naming plural;` or `naming exact;`, plus `@table` and `@column`. PostgreSQL identifiers are always quoted and keep their case, so a v1.4 field `displayName` stored as `displayname` is no longer found without `@column("displayname")`. The plural rule changed for endings x, z, ch and sh (`Quiz` becomes `quizzes`): a new name creates an empty table beside the old one.
 - **Relations are constraints.** A belongs-to creates its foreign key on a new table without the inverse. Composite primary, unique and foreign keys, alternate unique targets, `on delete` and `on update`, and `keyless;` for a table without a key. Self-references stay inline in `CREATE TABLE`; only cycles between two or more tables use one guarded `DO` block.
@@ -30,7 +38,7 @@ This page is the overview of the current release: what it contains, what works, 
 
 Details are in the [CHANGELOG](CHANGELOG.md).
 
-## Previous release: v1.4.1-alpha
+## Earlier: v1.4.1-alpha
 
 A maintenance release. No schema, vault or SQL changes; no migration is needed. Upgrade to get binaries built with a patched Go toolchain and updated dependencies.
 
@@ -158,7 +166,7 @@ You need Go 1.26.12 or newer, a stable Rust toolchain, a C compiler and `make`.
 
 ```bash
 chameleon version
-# ChameleonDB v1.5.0-alpha
+# ChameleonDB v1.5.1-alpha
 ```
 
 ## Try it
@@ -181,6 +189,7 @@ Use a test database. See the [documentation](https://docs.chameleondb.dev) for t
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v1.5.1-alpha](CHANGELOG.md) | 2026-12-21 | `init` example with relations, clear error for a missing `DATABASE_URL`, clearer retry and foreign-key conflict messages |
 | [v1.5.0-alpha](CHANGELOG.md) | 2026-12-19 | Exact storage names (`naming`, `@table`, `@column`), relations as foreign keys, composite keys and `keyless;`, row identity by primary key, `chm2` digests, catalog-based introspection (breaking for applied schemas) |
 | [v1.4.1-alpha](CHANGELOG.md) | 2026-12-07 | Go 1.26.11 and updated dependencies, FFI hardening, `playground-sql serve` on loopback with a token, PR checks in CI, `make sanity` |
 | [v1.4.0-alpha](CHANGELOG.md) | 2026-12-05 | Table names and types as contracts (breaking for applied schemas), canonical schema digest, pure `migrate` preview, TLS `sslmode` honored |

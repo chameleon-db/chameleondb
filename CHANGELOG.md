@@ -26,6 +26,28 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ---
 
+## [v1.5.1] - 2026-12-21
+
+A small follow-up to v1.5.0 that makes the first run clearer. No schema, vault or generated-SQL changes for existing projects, and no migration is needed.
+
+### Changed
+
+- `chameleon init` writes an example schema that declares its relations
+  (`Post.author`, `Comment.post`, `Comment.user` and the matching has-many
+  sides), so the first `migrate --dry-run` shows the foreign keys and the
+  dependency order. Projects that already have a schema are not touched.
+- `migrate --apply` without a database connection string (the default
+  `${DATABASE_URL}` is not set in the shell) now stops with
+  `no database connection string` and a hint, before it records a schema
+  version or a failed migration. Previews do not need a connection.
+- When `migrate --apply` retries a version that was registered but never
+  applied, the message says so instead of "Registering new schema version".
+- A validation error for a foreign key declared on both sides now says which
+  actions differ (`on delete` or `on update`) and where, instead of only
+  `conflicting foreign keys`.
+
+---
+
 ## [v1.5.0] - 2026-12-19
 
 The relational-model release: exact storage names, relations as constraints and row identity from the primary key ([ADR-0017](docs/adr/0017-storage-names-and-naming-policy.md), [ADR-0018](docs/adr/0018-relations-and-referential-constraints.md), [ADR-0019](docs/adr/0019-row-identity-in-the-runtime.md)). **It is breaking for projects that already applied a schema.** Read the migration notes first.

@@ -34,8 +34,8 @@ That direction is a plan, not a description of the current code. Read the [produ
 
 ## Upgrading to v1.5
 
-The examples target v1.5.0-alpha, which is breaking for projects that already
-applied a schema. Before switching an existing project,
+The examples target v1.5.1-alpha. Version 1.5.0-alpha was breaking for projects
+that already applied a schema. Before switching an existing project,
 read the [upgrade guide](docs/migration/v1.5.md) or its
 [Spanish translation](docs/migration/v1.5.es.md). Check mixed-case columns
 and plural names such as `Quiz` before applying DDL.
