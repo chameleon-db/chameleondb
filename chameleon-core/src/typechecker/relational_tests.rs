@@ -178,3 +178,23 @@ fn cycles_and_self_references_keep_their_foreign_keys() {
         assert_eq!(sql.contains("ADD CONSTRAINT"), deferred);
     }
 }
+
+#[test]
+fn conflicting_foreign_key_actions_name_the_option_to_align() {
+    let source = "entity Quiz { id: uuid primary, questions: [Question] via quiz_id, }
+        entity Question { id: uuid primary, quiz_id: uuid, quiz: Quiz on delete cascade, }";
+    rejected(
+        source,
+        &[
+            "conflicting foreign keys at",
+            "`on delete` is cascade at Question.quiz",
+            "but not declared at Quiz.questions",
+            "declare the same actions on both sides",
+        ],
+    );
+    // Declared the same on both sides, the schema is accepted.
+    checked(
+        "entity Quiz { id: uuid primary, questions: [Question] via quiz_id on delete cascade, }
+        entity Question { id: uuid primary, quiz_id: uuid, quiz: Quiz on delete cascade, }",
+    );
+}
