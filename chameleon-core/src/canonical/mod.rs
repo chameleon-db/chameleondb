@@ -71,9 +71,11 @@ pub enum CanonicalError {
         path: String,
         entity: String,
     },
+    /// Two declarations of one foreign key disagree; `difference` says on what.
     ConflictingKeys {
         first: String,
         second: String,
+        difference: String,
     },
     /// A relation on an entity without a primary key.
     MissingPrimaryKey {
@@ -106,9 +108,14 @@ impl fmt::Display for CanonicalError {
             CanonicalError::UnknownEntity { path, entity } => {
                 write!(f, "{} refers to unknown entity '{}'", path, entity)
             }
-            CanonicalError::ConflictingKeys { first, second } => {
-                write!(f, "conflicting foreign keys at {first} and {second}")
-            }
+            CanonicalError::ConflictingKeys {
+                first,
+                second,
+                difference,
+            } => write!(
+                f,
+                "conflicting foreign keys at {first} and {second}: {difference}"
+            ),
             CanonicalError::MissingPrimaryKey { path, entity } => write!(
                 f,
                 "{} needs a primary key on '{}' to reference",

@@ -272,7 +272,9 @@ func exampleSchema(exact bool) string {
 		strategy = "exact"
 	}
 	return `// ChameleonDB Example Schema
-// This is a simple blog schema to get you started
+// A small blog schema that shows relations. A relation declares the
+// foreign key: Post.author uses the author_id field, so the migration
+// creates that constraint for you.
 
 naming ` + strategy + `;
 
@@ -281,6 +283,7 @@ entity User {
     email: string unique,
     name: string,
     created_at: timestamp default now(),
+    posts: [Post] via author_id,
 }
 
 entity Post {
@@ -289,14 +292,18 @@ entity Post {
     content: string,
     published: bool,
     author_id: uuid,
+    author: User,
     created_at: timestamp default now(),
+    comments: [Comment] via post_id on delete cascade,
 }
 
 entity Comment {
     id: uuid primary default uuid(),
     content: string,
     post_id: uuid,
+    post: Post on delete cascade,
     user_id: uuid,
+    user: User,
     created_at: timestamp default now(),
 }
 `
@@ -392,12 +399,14 @@ entity User {
     email: string unique,
     name: string,
     created_at: timestamp default now(),
+    posts: [Post] via author_id,
 }
 
 entity Post {
     id: uuid primary default uuid(),
     title: string,
     author_id: uuid,
+    author: User,
     created_at: timestamp default now(),
 }
 ` + "```" + `

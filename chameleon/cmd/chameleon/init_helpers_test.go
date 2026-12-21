@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/chameleon-db/chameleondb/chameleon/internal/cliout"
+	"github.com/chameleon-db/chameleondb/chameleon/pkg/engine"
 )
 
 func TestExampleSchemaContainsCoreEntities(t *testing.T) {
@@ -23,6 +24,33 @@ func TestExampleSchemaContainsCoreEntities(t *testing.T) {
 	}
 	if !strings.Contains(schema, "published: bool") {
 		t.Fatal("example schema must contain a bool field")
+	}
+}
+
+// The first migration a new user sees comes from this example, so it has to
+// show what the tool is for: relations that become foreign keys.
+func TestExampleSchemaDeclaresRelationsAndGeneratesForeignKeys(t *testing.T) {
+	for _, exact := range []bool{false, true} {
+		schema := exampleSchema(exact)
+		for _, want := range []string{"author: User,", "post: Post on delete cascade,", "user: User,", "[Post] via author_id", "[Comment] via post_id on delete cascade"} {
+			if !strings.Contains(schema, want) {
+				t.Errorf("exampleSchema(exact=%v) must declare %q", exact, want)
+			}
+		}
+		eng := engine.NewEngineForCLI()
+		if _, err := eng.LoadSchemaFromString(schema); err != nil {
+			t.Fatalf("exampleSchema(exact=%v) must be valid: %v", exact, err)
+		}
+		sql, err := eng.GenerateMigration()
+		if err != nil {
+			t.Fatalf("exampleSchema(exact=%v) must generate a migration: %v", exact, err)
+		}
+		if got := strings.Count(sql, "FOREIGN KEY"); got != 3 {
+			t.Errorf("exampleSchema(exact=%v) generates %d foreign keys, want 3:\n%s", exact, got, sql)
+		}
+		if strings.Contains(sql, "ALTER TABLE") || strings.Contains(sql, "DO $") {
+			t.Errorf("the example has no cycle between tables, so its migration must be plain CREATE TABLEs:\n%s", sql)
+		}
 	}
 }
 

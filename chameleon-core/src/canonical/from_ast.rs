@@ -2,7 +2,7 @@
 
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
-use crate::ast::{BackendAnnotation, Entity, Relation, RelationKind, Schema};
+use crate::ast::{Action, BackendAnnotation, Entity, Relation, RelationKind, Schema};
 
 use super::model::*;
 use super::vocabulary::{canonical_default, canonical_type, column_name, is_storable, table_name};
@@ -186,6 +186,7 @@ fn build_relation(
                 let (previous, first) = entry.get();
                 if previous != &fk {
                     return Err(CanonicalError::ConflictingKeys {
+                        difference: describe_difference(previous, &fk, first, &path),
                         first: first.clone(),
                         second: path,
                     });
@@ -200,6 +201,45 @@ fn build_relation(
         });
     }
     Ok(logical)
+}
+
+fn action_name(action: Option<Action>) -> &'static str {
+    match action {
+        None => "not declared",
+        Some(Action::Cascade) => "cascade",
+        Some(Action::Restrict) => "restrict",
+        Some(Action::SetNull) => "set null",
+        Some(Action::SetDefault) => "set default",
+        Some(Action::NoAction) => "no action",
+    }
+}
+
+/// Say what two declarations of one foreign key disagree on, so the message
+/// tells the author which option to align.
+fn describe_difference(a: &ForeignKey, b: &ForeignKey, first: &str, second: &str) -> String {
+    let mut parts = Vec::new();
+    if a.on_delete != b.on_delete {
+        parts.push(format!(
+            "`on delete` is {} at {first} but {} at {second}",
+            action_name(a.on_delete),
+            action_name(b.on_delete)
+        ));
+    }
+    if a.on_update != b.on_update {
+        parts.push(format!(
+            "`on update` is {} at {first} but {} at {second}",
+            action_name(a.on_update),
+            action_name(b.on_update)
+        ));
+    }
+    if parts.is_empty() {
+        parts.push("they point at different columns or tables".to_string());
+        return parts.remove(0);
+    }
+    format!(
+        "{}; declare the same actions on both sides",
+        parts.join("; ")
+    )
 }
 
 fn build_table(

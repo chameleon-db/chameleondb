@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chameleon-db/chameleondb/chameleon/internal/cliout"
 	"github.com/chameleon-db/chameleondb/chameleon/internal/schema"
 	"github.com/chameleon-db/chameleondb/chameleon/pkg/vault"
 )
@@ -302,6 +303,44 @@ func TestMigrateModeLoadFailure(t *testing.T) {
 	}
 	if want := "failed to read paranoid mode"; !strings.Contains(err.Error(), want) {
 		t.Fatalf("migrate error = %q, want it to contain %q", err, want)
+	}
+}
+
+// A missing DATABASE_URL must be reported as such, before the vault records a
+// version (and a failed migration) for what is only an unset variable.
+func TestMigrateApplyWithoutConnectionStringFailsBeforeRegistering(t *testing.T) {
+	initMigrateTestProject(t)
+	t.Setenv("CHAMELEON_TEST_UNSET_URL", "")
+	rewriteMigrateConfig(t, func(config string) string {
+		return strings.ReplaceAll(config, "postgresql://localhost/test", "${CHAMELEON_TEST_UNSET_URL}")
+	})
+
+	oldDryRun, oldApply := dryRun, applyMigration
+	dryRun, applyMigration = false, true
+	t.Cleanup(func() { dryRun, applyMigration = oldDryRun, oldApply })
+
+	err := migrateCmd.RunE(nil, nil)
+	if err == nil {
+		t.Fatal("expected an error without a connection string")
+	}
+	if got := cliout.CodeOf(err); got != cliout.CodeConnectionFailed {
+		t.Errorf("error code = %q, want %q", got, cliout.CodeConnectionFailed)
+	}
+	if want := "no database connection string"; !strings.Contains(err.Error(), want) {
+		t.Errorf("migrate error = %q, want it to contain %q", err, want)
+	}
+	versions, globErr := filepath.Glob(filepath.Join(".chameleon", "vault", "versions", "*"))
+	if globErr != nil {
+		t.Fatal(globErr)
+	}
+	if len(versions) != 0 {
+		t.Errorf("no version may be registered without a database, found %v", versions)
+	}
+
+	// A preview does not need a database.
+	dryRun, applyMigration = true, false
+	if err := migrateCmd.RunE(nil, nil); err != nil {
+		t.Fatalf("a dry run must not need a connection string: %v", err)
 	}
 }
 

@@ -298,6 +298,16 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 
 		printSuccess("Schema loaded and validated")
 
+		// An apply needs a database. With no connection string (the default
+		// ${DATABASE_URL} is not set in this shell) fail now, with the cause,
+		// before the vault records a version or a failed migration for what is
+		// only a missing variable.
+		if !preview && strings.TrimSpace(cfg.Database.ConnectionString) == "" {
+			journalLogger.LogError("migrate", fmt.Errorf("empty connection string"), map[string]interface{}{"action": "connection_string"})
+			return cliout.New(cliout.CodeConnectionFailed, "no database connection string: database.connection_string in .chameleon.yml is empty after reading the environment (the default is ${DATABASE_URL}, and it is not set in this shell)").
+				WithHint(`export DATABASE_URL="postgresql://user:password@localhost/dbname" (or set database.connection_string in .chameleon.yml), then run 'chameleon migrate --apply' again`)
+		}
+
 		// Preflight the complete DDL before changing the vault or returning up to date.
 		printInfo("Generating migration SQL...")
 		migrationSQL, err := eng.GenerateMigration()
@@ -418,7 +428,11 @@ With --json it prints one document: the plan (SQL, version, changes) and, with
 
 		// REGISTER VERSION IN VAULT (before applying)
 
-		printInfo("Registering new schema version...")
+		if changed {
+			printInfo("Registering new schema version...")
+		} else {
+			printInfo("Registering the pending schema version %s again (it was not applied yet)...", currentVaultVersion)
+		}
 
 		// Get author (current user or from config)
 		author := os.Getenv("USER")

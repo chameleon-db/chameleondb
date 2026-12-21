@@ -8,6 +8,22 @@ and this project adheres to Semantic Versioning (pre-1.0).
 
 ## [Unreleased]
 
+### Changed
+
+- `chameleon init` writes an example schema that declares its relations
+  (`Post.author`, `Comment.post`, `Comment.user` and the matching has-many
+  sides), so the first `migrate --dry-run` shows the foreign keys and the
+  dependency order. Projects that already have a schema are not touched.
+- `migrate --apply` without a database connection string (the default
+  `${DATABASE_URL}` is not set in the shell) now stops with
+  `no database connection string` and a hint, before it records a schema
+  version or a failed migration. Previews do not need a connection.
+- When `migrate --apply` retries a version that was registered but never
+  applied, the message says so instead of "Registering new schema version".
+- A validation error for a foreign key declared on both sides now says which
+  actions differ (`on delete` or `on update`) and where, instead of only
+  `conflicting foreign keys`.
+
 ---
 
 ## [v1.5.0] - 2026-12-19
