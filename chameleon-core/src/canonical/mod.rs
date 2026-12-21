@@ -62,15 +62,9 @@ pub enum CanonicalError {
         second: String,
     },
     /// A storage name that the database would not keep as it is.
-    InvalidStorageName {
-        path: String,
-        name: String,
-    },
+    InvalidStorageName { path: String, name: String },
     /// A relation points at an entity that does not exist.
-    UnknownEntity {
-        path: String,
-        entity: String,
-    },
+    UnknownEntity { path: String, entity: String },
     /// Two declarations of one foreign key disagree; `difference` says on what.
     ConflictingKeys {
         first: String,
@@ -78,10 +72,7 @@ pub enum CanonicalError {
         difference: String,
     },
     /// A relation on an entity without a primary key.
-    MissingPrimaryKey {
-        path: String,
-        entity: String,
-    },
+    MissingPrimaryKey { path: String, entity: String },
 }
 
 impl fmt::Display for CanonicalError {
